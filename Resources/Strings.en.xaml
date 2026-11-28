@@ -1,0 +1,73 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <sys:String x:Key="App_Title">CryoTweaks</sys:String>
+    <sys:String x:Key="App_Subtitle">Windows Tweaker, Process Optimizer &amp; Deep Uninstaller</sys:String>
+    <sys:String x:Key="Search_Placeholder">Search tweaks, apps, services (Ctrl+K)...</sys:String>
+
+    <sys:String x:Key="Kpi_Processes">Processes</sys:String>
+    <sys:String x:Key="Kpi_Threads">Threads</sys:String>
+    <sys:String x:Key="Kpi_Handles">Handles</sys:String>
+    <sys:String x:Key="Kpi_Memory">RAM</sys:String>
+
+    <sys:String x:Key="Nav_Overview">Overview &amp; Presets</sys:String>
+    <sys:String x:Key="Nav_Uninstaller">Deep Uninstaller</sys:String>
+    <sys:String x:Key="Nav_Processes">Process &amp; Services</sys:String>
+    <sys:String x:Key="Nav_Tweaks">Tweaks Explorer</sys:String>
+    <sys:String x:Key="Nav_Appx">AppX &amp; Bloatware</sys:String>
+    <sys:String x:Key="Nav_Snapshots">Snapshots &amp; Settings</sys:String>
+
+    <sys:String x:Key="Overview_Heading">Optimization Presets</sys:String>
+    <sys:String x:Key="Overview_Sub">Every preset snapshots exact OS state before editing. Review the live diff before applying.</sys:String>
+    <sys:String x:Key="Overview_ApplyDiff">Preview Diff &amp; Apply</sys:String>
+    <sys:String x:Key="Overview_UndoLast">Undo Last Preset</sys:String>
+    <sys:String x:Key="Overview_RecentActivity">Recent Activity</sys:String>
+
+    <sys:String x:Key="Uninst_Heading">CryoUninstaller Deep Engine</sys:String>
+    <sys:String x:Key="Uninst_Sub">Run native uninstallers, deep-scan leftovers with Sibling Publisher Protection, or hunt frozen windows.</sys:String>
+    <sys:String x:Key="Uninst_Refresh">Refresh List</sys:String>
+    <sys:String x:Key="Uninst_DeepBtn">Deep Uninstall</sys:String>
+    <sys:String x:Key="Uninst_ForceBtn">Force Remove</sys:String>
+    <sys:String x:Key="Uninst_BatchBtn">Batch Queue ({0})</sys:String>
+    <sys:String x:Key="Uninst_HunterBtn">Window Hunter</sys:String>
+    <sys:String x:Key="Uninst_StartTrace">Start Install Trace</sys:String>
+    <sys:String x:Key="Uninst_StopTrace">Capture Trace Diff</sys:String>
+
+    <sys:String x:Key="Proc_Heading">Process Reduction &amp; Windows Services</sys:String>
+    <sys:String x:Key="Proc_Sub">Monitor kernel Process/Thread/Handle counts, inspect service dependents, and toggle telemetry tasks.</sys:String>
+    <sys:String x:Key="Proc_ApplySvchost">Consolidate Svchost Threshold</sys:String>
+    <sys:String x:Key="Proc_DisableSelected">Disable Service</sys:String>
+    <sys:String x:Key="Proc_ManualSelected">Set Manual</sys:String>
+    <sys:String x:Key="Proc_AutoSelected">Set Automatic</sys:String>
+    <sys:String x:Key="Proc_InspectDeps">Check Dependents</sys:String>
+
+    <sys:String x:Key="Tweaks_Heading">All Curated Live-Probed Tweaks</sys:String>
+    <sys:String x:Key="Tweaks_Apply">Apply</sys:String>
+    <sys:String x:Key="Tweaks_Undo">Undo</sys:String>
+    <sys:String x:Key="Tweaks_Reprobe">Re-Probe OS</sys:String>
+
+    <sys:String x:Key="Appx_Heading">AppX &amp; Microsoft Store Bloatware Studio</sys:String>
+    <sys:String x:Key="Appx_Sub">System-protected core packages are locked. Removals are logged so you can reinstall from Microsoft Store later.</sys:String>
+    <sys:String x:Key="Appx_Remove">Remove</sys:String>
+    <sys:String x:Key="Appx_Deprovision">Also Deprovision</sys:String>
+    <sys:String x:Key="Appx_StoreRestore">Open in Store</sys:String>
+
+    <sys:String x:Key="Snap_Heading">Snapshots, Quarantine &amp; Preferences</sys:String>
+    <sys:String x:Key="Snap_CaptureManual">Capture Manual Baseline</sys:String>
+    <sys:String x:Key="Snap_Restore">Restore Snapshot</sys:String>
+    <sys:String x:Key="Snap_ExportReg">Export .reg</sys:String>
+    <sys:String x:Key="Snap_QuarantineRestore">Restore Quarantined Files</sys:String>
+    <sys:String x:Key="Snap_QuarantinePurge">Purge Selected</sys:String>
+
+    <sys:String x:Key="Set_CloseToTray">Close to system tray (keeps process warm; off = exit completely to 0 MB RAM)</sys:String>
+    <sys:String x:Key="Set_Language">Interface Language</sys:String>
+    <sys:String x:Key="Set_Theme">Color Theme</sys:String>
+    <sys:String x:Key="Set_Accent">Accent Color</sys:String>
+    <sys:String x:Key="Set_QuarantineLeftovers">Stage deleted leftovers in Cryo Quarantine (reversible recovery)</sys:String>
+    <sys:String x:Key="Set_RestorePoint">Attempt Windows System Restore Point before major presets</sys:String>
+    <sys:String x:Key="Set_CheckUpdates">Check GitHub Updates (ZerroDevs/CryoTweaks)</sys:String>
+
+    <sys:String x:Key="Tray_Open">Open CryoTweaks</sys:String>
+    <sys:String x:Key="Tray_Exit">Exit completely</sys:String>
+</ResourceDictionary>

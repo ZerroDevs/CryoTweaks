@@ -1,0 +1,73 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <sys:String x:Key="App_Title">CryoTweaks</sys:String>
+    <sys:String x:Key="App_Subtitle">محسّن نظام ويندوز، مخفف العمليات ومُزيل البرامج العميق</sys:String>
+    <sys:String x:Key="Search_Placeholder">ابحث عن تويك، برنامج أو خدمة (Ctrl+K)...</sys:String>
+
+    <sys:String x:Key="Kpi_Processes">العمليات</sys:String>
+    <sys:String x:Key="Kpi_Threads">الخيوط</sys:String>
+    <sys:String x:Key="Kpi_Handles">المقابض</sys:String>
+    <sys:String x:Key="Kpi_Memory">الذاكرة</sys:String>
+
+    <sys:String x:Key="Nav_Overview">نظرة عامة وبريسيتات</sys:String>
+    <sys:String x:Key="Nav_Uninstaller">المُزيل العميق</sys:String>
+    <sys:String x:Key="Nav_Processes">العمليات والخدمات</sys:String>
+    <sys:String x:Key="Nav_Tweaks">مستكشف التويكات</sys:String>
+    <sys:String x:Key="Nav_Appx">تطبيقات المتجر Bloat</sys:String>
+    <sys:String x:Key="Nav_Snapshots">النسخ الاحتياطية والإعدادات</sys:String>
+
+    <sys:String x:Key="Overview_Heading">حزم التحسين الجاهزة (Presets)</sys:String>
+    <sys:String x:Key="Overview_Sub">كل حزمة تحفظ نقطة Snapshot دقيقة قبل أي تعديل. راجع الفروقات قبل التطبيق.</sys:String>
+    <sys:String x:Key="Overview_ApplyDiff">معاينة الفروقات والتطبيق</sys:String>
+    <sys:String x:Key="Overview_UndoLast">تراجع عن آخر حزمة</sys:String>
+    <sys:String x:Key="Overview_RecentActivity">أحدث العمليات</sys:String>
+
+    <sys:String x:Key="Uninst_Heading">محرك الإزالة العميقة CryoUninstaller</sys:String>
+    <sys:String x:Key="Uninst_Sub">شغّل المزيل الأصلي وافحص البقايا بحماية برامج الناشر الشقيقة، أو استخدم صائد النوافذ.</sys:String>
+    <sys:String x:Key="Uninst_Refresh">تحديث القائمة</sys:String>
+    <sys:String x:Key="Uninst_DeepBtn">إزالة عميقة</sys:String>
+    <sys:String x:Key="Uninst_ForceBtn">إزالة قسرية</sys:String>
+    <sys:String x:Key="Uninst_BatchBtn">إزالة مجمّعة ({0})</sys:String>
+    <sys:String x:Key="Uninst_HunterBtn">صائد النوافذ</sys:String>
+    <sys:String x:Key="Uninst_StartTrace">بدء تتبع تثبيت</sys:String>
+    <sys:String x:Key="Uninst_StopTrace">إنهاء وحفظ التتبع</sys:String>
+
+    <sys:String x:Key="Proc_Heading">تقليل العمليات وخدمات ويندوز</sys:String>
+    <sys:String x:Key="Proc_Sub">راقب عدادات النواة الحية وافحص الخدمات المعتمدة وعطّل مهام التتبع المجدولة.</sys:String>
+    <sys:String x:Key="Proc_ApplySvchost">دمج عمليات Svchost</sys:String>
+    <sys:String x:Key="Proc_DisableSelected">تعطيل الخدمة</sys:String>
+    <sys:String x:Key="Proc_ManualSelected">تحويل ليدوي</sys:String>
+    <sys:String x:Key="Proc_AutoSelected">تحويل لتلقائي</sys:String>
+    <sys:String x:Key="Proc_InspectDeps">فحص التوابع</sys:String>
+
+    <sys:String x:Key="Tweaks_Heading">جميع التويكات المفحوصة مباشرة</sys:String>
+    <sys:String x:Key="Tweaks_Apply">تطبيق</sys:String>
+    <sys:String x:Key="Tweaks_Undo">تراجع</sys:String>
+    <sys:String x:Key="Tweaks_Reprobe">إعادة فحص النظام</sys:String>
+
+    <sys:String x:Key="Appx_Heading">استوديو تطبيقات المتجر و Bloatware</sys:String>
+    <sys:String x:Key="Appx_Sub">حزم النظام الأساسية محمية من الحذف. تُسجّل الإزالات لتتمكن من إعادة التثبيت عبر المتجر.</sys:String>
+    <sys:String x:Key="Appx_Remove">إزالة</sys:String>
+    <sys:String x:Key="Appx_Deprovision">منع العودة أيضاً (Deprovision)</sys:String>
+    <sys:String x:Key="Appx_StoreRestore">فتح في المتجر</sys:String>
+
+    <sys:String x:Key="Snap_Heading">النسخ الاحتياطية، الحجر الصحي والإعدادات</sys:String>
+    <sys:String x:Key="Snap_CaptureManual">حفظ Snapshot يدوي</sys:String>
+    <sys:String x:Key="Snap_Restore">استعادة Snapshot</sys:String>
+    <sys:String x:Key="Snap_ExportReg">تصدير .reg</sys:String>
+    <sys:String x:Key="Snap_QuarantineRestore">استرجاع ملفات الحجر</sys:String>
+    <sys:String x:Key="Snap_QuarantinePurge">حذف نهائي</sys:String>
+
+    <sys:String x:Key="Set_CloseToTray">تصغير للصينية عند الإغلاق (معطل افتراضياً ليغلق تماماً ويحرر 0 MB)</sys:String>
+    <sys:String x:Key="Set_Language">لغة الواجهة</sys:String>
+    <sys:String x:Key="Set_Theme">سمة الألوان</sys:String>
+    <sys:String x:Key="Set_Accent">اللون الرئيسي</sys:String>
+    <sys:String x:Key="Set_QuarantineLeftovers">نقل البقايا المحذوفة للحجر الصحي (قابل للاستعادة)</sys:String>
+    <sys:String x:Key="Set_RestorePoint">محاولة إنشاء نقطة استعادة نظام قبل البريسيتات</sys:String>
+    <sys:String x:Key="Set_CheckUpdates">فحص التحديثات (ZerroDevs/CryoTweaks)</sys:String>
+
+    <sys:String x:Key="Tray_Open">فتح CryoTweaks</sys:String>
+    <sys:String x:Key="Tray_Exit">خروج نهائي</sys:String>
+</ResourceDictionary>
