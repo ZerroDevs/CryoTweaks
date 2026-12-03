@@ -30,7 +30,8 @@ namespace CryoTweaks.Models
         File,
         RegistryKey,
         ScheduledTask,
-        Shortcut
+        Shortcut,
+        Service
     }
 
     public sealed class InstalledProgramEntry
@@ -74,6 +75,9 @@ namespace CryoTweaks.Models
         public bool IsSelected { get; set; }
         public string? RegistryHive { get; set; }
         public string? RegistrySubKey { get; set; }
+        public string? SourceProgramName { get; set; }
+        public string? SourcePublisher { get; set; }
+        public string? TargetExecutablePath { get; set; }
     }
 
     public sealed class LeftoverScanResult
@@ -93,6 +97,10 @@ namespace CryoTweaks.Models
         public string Publisher { get; set; } = string.Empty;
         public string? RegistryBackupFile { get; set; }
         public List<QuarantinedFileRecord> Files { get; set; } = new();
+        public List<RegistrySnapshotEntry> RegistryEntries { get; set; } = new();
+        public List<string> DeletedSubKeyRoots { get; set; } = new();
+        public List<ServiceSnapshotEntry> ServiceEntries { get; set; } = new();
+        public List<ScheduledTaskSnapshotEntry> ScheduledTaskEntries { get; set; } = new();
         public long TotalOriginalBytes { get; set; }
     }
 

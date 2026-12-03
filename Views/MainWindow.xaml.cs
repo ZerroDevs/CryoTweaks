@@ -39,12 +39,19 @@ namespace CryoTweaks.Views
                 return string.IsNullOrWhiteSpace(raw) ? "—" : raw;
             }
         }
-        public string SourceLabel => Model.SourceKind switch
+        public string SourceLabel
         {
-            ProgramSourceKind.MicrosoftStoreAppx => "Store App",
-            ProgramSourceKind.MsiProduct => "MSI",
-            _ => "Win32"
-        };
+            get
+            {
+                string kind = Model.SourceKind switch
+                {
+                    ProgramSourceKind.MicrosoftStoreAppx => "Store App",
+                    ProgramSourceKind.MsiProduct => "MSI",
+                    _ => "Win32"
+                };
+                return Model.IsOrphanedEntry ? $"{kind} [Orphaned]" : kind;
+            }
+        }
 
         public bool IsQueued
         {
@@ -87,9 +94,11 @@ namespace CryoTweaks.Views
         private List<ServiceInspection> _allServices = new();
         private List<ScheduledTaskInspection> _telemetryTasks = new();
         private List<TweakCardVm> _allTweakCards = new();
+        private List<ShellMenuEntry> _allShellEntries = new();
         private List<AppxPackageEntry> _allAppx = new();
-        private string _programSourceFilter = "Desktop"; // Desktop | Store | All
+        private string _programSourceFilter = "Desktop"; // Desktop | Store | All | Orphaned
         private string _serviceFilter = "Safe";          // Safe | All | Core
+        private string _shellFilter = "ThirdParty";      // ThirdParty | All | Disabled
         private bool _suppressSettingsSync;
 
         private EventHandler<CryoTweaks.Services.ActivityEvent>? _activityHandler;
@@ -125,6 +134,7 @@ namespace CryoTweaks.Views
             UpdatePillHighlights();
             RefreshActivityFeed();
             RefreshSnapshotsAndQuarantine();
+            RefreshTraceCountBadge();
             _metricsTimer.Start();
 
             _activityHandler = (_, _) =>
@@ -164,8 +174,9 @@ namespace CryoTweaks.Views
             PageUninstaller.Visibility = idx == 1 ? Visibility.Visible : Visibility.Collapsed;
             PageProcesses.Visibility = idx == 2 ? Visibility.Visible : Visibility.Collapsed;
             PageTweaks.Visibility = idx == 3 ? Visibility.Visible : Visibility.Collapsed;
-            PageAppx.Visibility = idx == 4 ? Visibility.Visible : Visibility.Collapsed;
-            PageSnapshots.Visibility = idx == 5 ? Visibility.Visible : Visibility.Collapsed;
+            PageShellMenu.Visibility = idx == 4 ? Visibility.Visible : Visibility.Collapsed;
+            PageAppx.Visibility = idx == 5 ? Visibility.Visible : Visibility.Collapsed;
+            PageSnapshots.Visibility = idx == 6 ? Visibility.Visible : Visibility.Collapsed;
 
             switch (idx)
             {
@@ -182,10 +193,13 @@ namespace CryoTweaks.Views
                 case 3:
                     await LoadTweaksAsync();
                     break;
-                case 4 when _allAppx.Count == 0:
+                case 4 when _allShellEntries.Count == 0:
+                    await LoadShellMenuAsync();
+                    break;
+                case 5 when _allAppx.Count == 0:
                     await LoadAppxAsync();
                     break;
-                case 5:
+                case 6:
                     RefreshSnapshotsAndQuarantine();
                     break;
             }
@@ -228,6 +242,10 @@ namespace CryoTweaks.Views
             else if (PageTweaks.Visibility == Visibility.Visible)
             {
                 FilterTweaksUi();
+            }
+            else if (PageShellMenu.Visibility == Visibility.Visible)
+            {
+                FilterShellMenuUi(q);
             }
             else if (PageAppx.Visibility == Visibility.Visible)
             {
@@ -422,6 +440,7 @@ namespace CryoTweaks.Views
             {
                 "Desktop" => _allPrograms.Where(p => p.Model.SourceKind != ProgramSourceKind.MicrosoftStoreAppx),
                 "Store" => _allPrograms.Where(p => p.Model.SourceKind == ProgramSourceKind.MicrosoftStoreAppx),
+                "Orphaned" => _allPrograms.Where(p => p.Model.IsOrphanedEntry),
                 _ => _allPrograms
             };
 
@@ -494,18 +513,63 @@ namespace CryoTweaks.Views
                 StatusFooterText.Text = "Tick checkboxes in the Queue column first for Batch Uninstall.";
                 return;
             }
-            foreach (var app in queued)
+
+            if (SettingsService.Instance.Current.TryRestorePointOnMajorPreset)
             {
-                await RunUninstallFlowAsync(app, forceSkipNative: false);
+                SnapshotService.TryCreateSystemRestorePoint($"CryoTweaks Batch Uninstall ({queued.Count} apps)", out _);
             }
+
+            var depth = SelectedScanDepth();
+            var rawModels = _allPrograms.Select(p => p.Model).ToList();
+            var traces = InstallTracerService.Instance.ListTraces();
+            bool preferQuiet = SettingsService.Instance.Current.QuietUninstallWhenAvailable;
+            bool deprov = AppxDeprovisionCheck?.IsChecked == true;
+            var batchScans = new List<(InstalledProgramEntry Program, LeftoverScanResult Scan)>();
+
+            for (int i = 0; i < queued.Count; i++)
+            {
+                var app = queued[i];
+                StatusFooterText.Text = $"Batch uninstall ({i + 1}/{queued.Count}): '{app.DisplayName}'...";
+                var trace = InstallTracerService.Instance.FindMatchingTrace(app, traces);
+                var run = await UninstallerExecutionService.Instance.UninstallAndScanAsync(
+                    app,
+                    depth,
+                    preferQuiet,
+                    forceSkipNative: false,
+                    tryRestorePoint: false,
+                    rawModels,
+                    deprovisionAppx: deprov,
+                    installTrace: trace);
+
+                if (run.LeftoverScan != null)
+                {
+                    batchScans.Add((app, run.LeftoverScan));
+                }
+            }
+
+            if (batchScans.Count > 0)
+            {
+                var wizard = new UninstallWizardWindow(batchScans, SettingsService.Instance.Current.QuarantineDeletedLeftovers)
+                {
+                    Owner = this
+                };
+                wizard.ShowDialog();
+                if (wizard.ExecutionReport != null)
+                {
+                    StatusFooterText.Text = $"Batch cleanup finished: removed {wizard.ExecutionReport.RemovedCount} leftovers across {queued.Count} apps.";
+                }
+            }
+
             await LoadProgramsAsync();
+            RefreshSnapshotsAndQuarantine();
         }
 
-        private async Task RunUninstallFlowAsync(InstalledProgramEntry program, bool forceSkipNative)
+        private async Task RunUninstallFlowAsync(InstalledProgramEntry program, bool forceSkipNative, InstallTraceRecord? explicitTrace = null)
         {
             StatusFooterText.Text = $"Uninstalling '{program.DisplayName}'...";
             var depth = SelectedScanDepth();
             var rawModels = _allPrograms.Select(p => p.Model).ToList();
+            var trace = explicitTrace ?? InstallTracerService.Instance.FindMatchingTrace(program);
 
             var run = await UninstallerExecutionService.Instance.UninstallAndScanAsync(
                 program,
@@ -513,7 +577,9 @@ namespace CryoTweaks.Views
                 SettingsService.Instance.Current.QuietUninstallWhenAvailable,
                 forceSkipNative,
                 SettingsService.Instance.Current.TryRestorePointOnMajorPreset,
-                rawModels);
+                rawModels,
+                deprovisionAppx: AppxDeprovisionCheck?.IsChecked == true,
+                installTrace: trace);
 
             if (run.LeftoverScan != null)
             {
@@ -528,6 +594,7 @@ namespace CryoTweaks.Views
                 }
             }
             await LoadProgramsAsync();
+            RefreshSnapshotsAndQuarantine();
         }
 
         private async void OnWindowHunterClick(object sender, RoutedEventArgs e)
@@ -553,7 +620,51 @@ namespace CryoTweaks.Views
                 var rec = InstallTracerService.Instance.StopAndSaveDiff();
                 InstallTracerLabel.Text = LocalizationService.Get("Uninst_StartTrace", "Start Install Trace");
                 StatusFooterText.Text = $"Trace saved: +{rec.CreatedDirectories.Count} folder(s), +{rec.CreatedRegistryKeys.Count} Registry key(s).";
+                RefreshTraceCountBadge();
             }
+        }
+
+        private async void OnOpenInstallTracesClick(object sender, RoutedEventArgs e)
+        {
+            var dlg = new InstallTracesWindow { Owner = this };
+            bool ok = dlg.ShowDialog() == true;
+            RefreshTraceCountBadge();
+            if (!ok || dlg.SelectedTraceForCleanup == null) return;
+
+            var trace = dlg.SelectedTraceForCleanup;
+            var matched = _allPrograms.Select(p => p.Model)
+                .FirstOrDefault(p => InstallTracerService.Instance.FindMatchingTrace(p, new[] { trace }) != null);
+
+            if (matched != null)
+            {
+                await RunUninstallFlowAsync(matched, forceSkipNative: false, explicitTrace: trace);
+                return;
+            }
+
+            var synthetic = new InstalledProgramEntry
+            {
+                DisplayName = trace.Label,
+                InstallLocation = trace.CreatedDirectories.FirstOrDefault() ?? string.Empty
+            };
+            var scan = await Task.Run(() => DeepLeftoverScanner.Instance.Scan(
+                synthetic,
+                SelectedScanDepth(),
+                _allPrograms.Select(p => p.Model).ToList(),
+                installTrace: trace));
+            var wizard = new UninstallWizardWindow(synthetic, scan, SettingsService.Instance.Current.QuarantineDeletedLeftovers) { Owner = this };
+            wizard.ShowDialog();
+            if (wizard.ExecutionReport != null)
+            {
+                StatusFooterText.Text = $"Cleaned {wizard.ExecutionReport.RemovedCount} traced leftover(s) for '{trace.Label}'.";
+            }
+            RefreshSnapshotsAndQuarantine();
+        }
+
+        private void RefreshTraceCountBadge()
+        {
+            if (SavedTracesLabel == null) return;
+            int count = InstallTracerService.Instance.ListTraces().Count;
+            SavedTracesLabel.Text = LocalizationService.FormatFallback("Uninst_TracesBtn", "Traces ({0})", count);
         }
 
         // ==================== PROCESSES & SERVICES ====================
@@ -796,6 +907,96 @@ namespace CryoTweaks.Views
             UpdateMetricsHeader();
         }
 
+        private async void OnExportAuditClick(object sender, RoutedEventArgs e)
+        {
+            var sfd = new SaveFileDialog
+            {
+                Filter = "Markdown Audit Report (*.md)|*.md|JSON Audit Report (*.json)|*.json",
+                FileName = $"CryoTweaks_Audit_{DateTime.Now:yyyyMMdd_HHmm}.md"
+            };
+            if (sfd.ShowDialog(this) != true) return;
+
+            StatusFooterText.Text = "Probing all tweaks for configuration audit export...";
+            string path = await Task.Run(() => AuditExportService.ExportToFile(sfd.FileName));
+            StatusFooterText.Text = $"Exported configuration audit to {path}";
+        }
+
+        // ==================== SHELL CONTEXT MENU CLEANER ====================
+
+        private async void OnRefreshShellMenuClick(object sender, RoutedEventArgs e) => await LoadShellMenuAsync();
+
+        private async Task LoadShellMenuAsync()
+        {
+            StatusFooterText.Text = "Enumerating Shell Context-Menu handlers & verbs...";
+            _allShellEntries = await Task.Run(() => ShellExtensionService.Instance.EnumerateEntries().ToList());
+            FilterShellMenuUi(GlobalSearchBox.Text?.Trim() ?? string.Empty);
+            ShellDisableBtn.IsEnabled = false;
+            ShellEnableBtn.IsEnabled = false;
+        }
+
+        private void OnShellFilterClick(object sender, RoutedEventArgs e)
+        {
+            if (sender is Button btn && btn.Tag is string tag)
+            {
+                _shellFilter = tag;
+                UpdatePillHighlights();
+                FilterShellMenuUi(GlobalSearchBox.Text?.Trim() ?? string.Empty);
+            }
+        }
+
+        private void FilterShellMenuUi(string q)
+        {
+            if (ShellMenuGrid == null) return;
+            IEnumerable<ShellMenuEntry> filtered = _shellFilter switch
+            {
+                "ThirdParty" => _allShellEntries.Where(e => !e.IsSystemProtected),
+                "Disabled" => _allShellEntries.Where(e => e.IsDisabled),
+                _ => _allShellEntries
+            };
+
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                filtered = filtered.Where(e =>
+                    e.Name.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    e.Scope.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                    e.DllPath.Contains(q, StringComparison.OrdinalIgnoreCase));
+            }
+
+            var list = filtered.ToList();
+            ShellMenuGrid.ItemsSource = list;
+            StatusFooterText.Text = $"Showing {list.Count} shell context-menu entries ({_shellFilter}).";
+        }
+
+        private void OnShellEntrySelectedChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (ShellMenuGrid.SelectedItem is not ShellMenuEntry entry)
+            {
+                ShellDisableBtn.IsEnabled = false;
+                ShellEnableBtn.IsEnabled = false;
+                return;
+            }
+            ShellDisableBtn.IsEnabled = !entry.IsDisabled && !entry.IsSystemProtected;
+            ShellEnableBtn.IsEnabled = entry.IsDisabled;
+        }
+
+        private async void OnDisableShellEntryClick(object sender, RoutedEventArgs e)
+        {
+            if (ShellMenuGrid.SelectedItem is not ShellMenuEntry entry) return;
+            var (ok, err) = ShellExtensionService.Instance.SetEntryEnabled(entry, enabled: false);
+            StatusFooterText.Text = ok ? $"Disabled shell entry '{entry.Name}' (snapshot saved)." : $"Failed: {err}";
+            await LoadShellMenuAsync();
+            RefreshSnapshotsAndQuarantine();
+        }
+
+        private async void OnEnableShellEntryClick(object sender, RoutedEventArgs e)
+        {
+            if (ShellMenuGrid.SelectedItem is not ShellMenuEntry entry) return;
+            var (ok, err) = ShellExtensionService.Instance.SetEntryEnabled(entry, enabled: true);
+            StatusFooterText.Text = ok ? $"Enabled shell entry '{entry.Name}'." : $"Failed: {err}";
+            await LoadShellMenuAsync();
+            RefreshSnapshotsAndQuarantine();
+        }
+
         // ==================== APPX STUDIO ====================
 
         private async void OnRefreshAppxClick(object sender, RoutedEventArgs e) => await LoadAppxAsync();
@@ -880,10 +1081,20 @@ namespace CryoTweaks.Views
                 .ToList();
 
             QuarantineList.ItemsSource = quar
-                .Select(q => $"{q.SessionId} | {q.ProgramName} ({q.Files.Count} files, {q.TotalOriginalBytes / 1024.0:0.0} KB)")
+                .Select(q => $"{q.SessionId} | {q.ProgramName} ({q.Files.Count} files, {q.RegistryEntries.Count} reg, {q.TotalOriginalBytes / 1024.0:0.0} KB)")
                 .ToList();
 
             VaultStatsSub.Text = $"Snapshots: {snaps.Count} • Quarantine: {quar.Count}";
+        }
+
+        private void OnInspectSelectedSnapshotClick(object sender, RoutedEventArgs e)
+        {
+            int idx = SnapshotsList.SelectedIndex;
+            var snaps = SnapshotService.Instance.ListSnapshots();
+            if (idx < 0 || idx >= snaps.Count) return;
+
+            var dlg = new SnapshotInspectorWindow(snaps[idx]) { Owner = this };
+            dlg.ShowDialog();
         }
 
         private void OnCaptureManualSnapshotClick(object sender, RoutedEventArgs e)
@@ -941,7 +1152,23 @@ namespace CryoTweaks.Views
             int idx = QuarantineList.SelectedIndex;
             var list = QuarantineService.Instance.ListSessions();
             if (idx < 0 || idx >= list.Count) return;
-            QuarantineService.Instance.PurgeSession(list[idx].SessionId);
+
+            var target = list[idx];
+            string title = LocalizationService.Get("Snap_PurgeConfirmTitle", "Confirm Permanent Purge");
+            string body = LocalizationService.FormatFallback(
+                "Snap_PurgeConfirmBody",
+                "Permanently delete Quarantine session '{0}' ({1} files, {2} registry entries)? This cannot be undone.",
+                target.ProgramName,
+                target.Files.Count,
+                target.RegistryEntries.Count);
+
+            if (MessageBox.Show(this, body, title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            {
+                return;
+            }
+
+            QuarantineService.Instance.PurgeSession(target.SessionId);
+            StatusFooterText.Text = $"Purged Quarantine session '{target.SessionId}'.";
             RefreshSnapshotsAndQuarantine();
         }
 
@@ -955,10 +1182,15 @@ namespace CryoTweaks.Views
             ApplyPillStyle(FilterDesktopBtn, _programSourceFilter == "Desktop", activeBg, activeFg, normalBg, normalFg);
             ApplyPillStyle(FilterStoreBtn, _programSourceFilter == "Store", activeBg, activeFg, normalBg, normalFg);
             ApplyPillStyle(FilterAllAppsBtn, _programSourceFilter == "All", activeBg, activeFg, normalBg, normalFg);
+            ApplyPillStyle(FilterOrphanedBtn, _programSourceFilter == "Orphaned", activeBg, activeFg, normalBg, normalFg);
 
             ApplyPillStyle(SvcFilterBloatBtn, _serviceFilter == "Safe", activeBg, activeFg, normalBg, normalFg);
             ApplyPillStyle(SvcFilterAllBtn, _serviceFilter == "All", activeBg, activeFg, normalBg, normalFg);
             ApplyPillStyle(SvcFilterCoreBtn, _serviceFilter == "Core", activeBg, activeFg, normalBg, normalFg);
+
+            ApplyPillStyle(ShellFilterThirdPartyBtn, _shellFilter == "ThirdParty", activeBg, activeFg, normalBg, normalFg);
+            ApplyPillStyle(ShellFilterAllBtn, _shellFilter == "All", activeBg, activeFg, normalBg, normalFg);
+            ApplyPillStyle(ShellFilterDisabledBtn, _shellFilter == "Disabled", activeBg, activeFg, normalBg, normalFg);
         }
 
         private static void ApplyPillStyle(Button? btn, bool active, Brush activeBg, Brush activeFg, Brush normalBg, Brush normalFg)

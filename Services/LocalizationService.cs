@@ -92,9 +92,12 @@ namespace CryoTweaks.Services
             return fallback ?? key;
         }
 
-        public static string Format(string key, params object[] args)
+        public static string Format(string key, params object[] args) =>
+            FormatFallback(key, key, args);
+
+        public static string FormatFallback(string key, string fallbackPattern, params object[] args)
         {
-            string pattern = Get(key);
+            string pattern = Get(key, fallbackPattern);
             try
             {
                 return string.Format(CultureInfo.CurrentCulture, pattern, args);

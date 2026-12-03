@@ -14,9 +14,13 @@ namespace CryoTweaks.Tests
     internal sealed class InMemoryRegistryAccessor : IRegistryAccessor
     {
         private readonly Dictionary<string, (RegistryValueKind Kind, object Value)> _store = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _emptyKeys = new(StringComparer.OrdinalIgnoreCase);
 
         private static string KeyOf(string hive, string subKey, string? name) =>
             $"{hive.ToUpperInvariant()}\\{subKey}::{name ?? ""}";
+
+        private static string SubKeyPrefix(string hive, string subKey) =>
+            $"{hive.ToUpperInvariant()}\\{subKey.TrimEnd('\\')}";
 
         public (bool Existed, RegistryValueKind Kind, object? Value) ReadValue(string hive, string subKey, string? valueName)
         {
@@ -25,19 +29,68 @@ namespace CryoTweaks.Tests
                 : (false, RegistryValueKind.None, null);
         }
 
-        public void WriteValue(string hive, string subKey, string? valueName, RegistryValueKind kind, object value) =>
+        public void WriteValue(string hive, string subKey, string? valueName, RegistryValueKind kind, object value)
+        {
+            _emptyKeys.Add(SubKeyPrefix(hive, subKey));
             _store[KeyOf(hive, subKey, valueName)] = (kind, value);
+        }
 
         public void DeleteValue(string hive, string subKey, string? valueName) =>
             _store.Remove(KeyOf(hive, subKey, valueName));
 
         public void DeleteSubKeyTree(string hive, string subKey)
         {
-            string prefix = $"{hive.ToUpperInvariant()}\\{subKey}";
-            foreach (string k in _store.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).ToList())
+            string prefix = SubKeyPrefix(hive, subKey);
+            foreach (string k in _store.Keys.Where(k =>
+                k.StartsWith(prefix + "::", StringComparison.OrdinalIgnoreCase) ||
+                k.StartsWith(prefix + "\\", StringComparison.OrdinalIgnoreCase)).ToList())
             {
                 _store.Remove(k);
             }
+            foreach (string ek in _emptyKeys.Where(k =>
+                k.Equals(prefix, StringComparison.OrdinalIgnoreCase) ||
+                k.StartsWith(prefix + "\\", StringComparison.OrdinalIgnoreCase)).ToList())
+            {
+                _emptyKeys.Remove(ek);
+            }
+        }
+
+        public void EnsureSubKey(string hive, string subKey) =>
+            _emptyKeys.Add(SubKeyPrefix(hive, subKey));
+
+        public IReadOnlyList<(string SubKey, string? ValueName, RegistryValueKind Kind, object? Value)> EnumerateSubKeyTree(string hive, string subKey)
+        {
+            string normHive = hive.ToUpperInvariant();
+            string prefix = SubKeyPrefix(hive, subKey);
+            var list = new List<(string SubKey, string? ValueName, RegistryValueKind Kind, object? Value)>();
+            var subKeysWithValues = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            foreach (var kv in _store)
+            {
+                int sep = kv.Key.IndexOf("::", StringComparison.Ordinal);
+                if (sep <= 0) continue;
+                string fullSub = kv.Key[..sep];
+                string valName = kv.Key[(sep + 2)..];
+                if (!fullSub.Equals(prefix, StringComparison.OrdinalIgnoreCase) &&
+                    !fullSub.StartsWith(prefix + "\\", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                string relSub = fullSub[(normHive.Length + 1)..];
+                subKeysWithValues.Add(fullSub);
+                list.Add((relSub, string.IsNullOrEmpty(valName) ? null : valName, kv.Value.Kind, kv.Value.Value));
+            }
+
+            foreach (string ek in _emptyKeys)
+            {
+                if ((ek.Equals(prefix, StringComparison.OrdinalIgnoreCase) ||
+                     ek.StartsWith(prefix + "\\", StringComparison.OrdinalIgnoreCase)) &&
+                    !subKeysWithValues.Contains(ek))
+                {
+                    list.Add((ek[(normHive.Length + 1)..], null, RegistryValueKind.None, null));
+                }
+            }
+            return list;
         }
     }
 
@@ -57,9 +110,13 @@ namespace CryoTweaks.Tests
                 ("Tweak executor live probe, apply, and 1-click Undo", TestTweakExecutorRoundTrip),
                 ("SvcHostSplitThreshold & Core Service Guard", TestProcessReductionAndCoreGuard),
                 ("Uninstaller command parsing (MSI + Quoted + Args)", TestUninstallerCommandParsing),
+                ("Silent non-MSI command detection (Inno + NSIS + Squirrel)", TestSilentUninstallerResolution),
                 ("DeepLeftoverScanner Sibling Publisher Guard", TestDeepScannerSiblingGuard),
-                ("Cryo Quarantine stage + restore round-trip", TestQuarantineRoundTrip),
+                ("DeepLeftoverScanner InstallTrace merge & .lnk target resolution", TestScannerTraceMergeAndShortcutTargets),
+                ("Cryo Quarantine stage + restore round-trip (files + Registry)", TestQuarantineRoundTrip),
                 ("Install Tracer pre/post directory diff", TestInstallTracerDiff),
+                ("ShellExtensionService safety guard & non-destructive toggle", TestShellMenuSafetyAndDisableRoundTrip),
+                ("CLI parser & Configuration Audit JSON/Markdown export", TestCliParserAndAuditExport),
                 ("AppX protection lock blocks Store removal", TestAppxProtectionLock),
                 ("EN/AR Localization ResourceDictionary key parity", TestLocalizationKeyParity)
             };
@@ -283,11 +340,198 @@ namespace CryoTweaks.Tests
                 var (restored, errors) = qSvc.RestoreSession(rep.SessionId!);
                 Assert(restored == 1 && errors.Count == 0, "Quarantine restore failed.");
                 Assert(File.ReadAllText(sampleFile) == "hello=world", "Restored file content mismatch.");
+
+                // Registry tree + value reversible Quarantine test
+                var memReg = new InMemoryRegistryAccessor();
+                var snapSvc = new SnapshotService(Path.Combine(tempRoot, "Snaps"), memReg);
+                memReg.WriteValue("HKCU", @"Software\OldApp", "Mode", RegistryValueKind.DWord, 3);
+                memReg.WriteValue("HKCU", @"Software\OldApp\Nested", "Path", RegistryValueKind.String, @"C:\OldApp");
+                memReg.EnsureSubKey("HKCU", @"Software\OldApp\EmptyChild");
+
+                var regItems = new[]
+                {
+                    new LeftoverItem
+                    {
+                        Kind = LeftoverItemKind.RegistryKey,
+                        PathOrKey = @"HKCU\Software\OldApp",
+                        RegistryHive = "HKCU",
+                        RegistrySubKey = @"Software\OldApp",
+                        IsSelected = true
+                    }
+                };
+                var regRep = qSvc.RemoveLeftovers("OldApp", "OldPub", regItems, useQuarantine: true, snapSvc);
+                Assert(regRep.RemovedCount == 1 && !string.IsNullOrEmpty(regRep.SessionId), "Registry quarantine failed to create session.");
+                Assert(!memReg.ReadValue("HKCU", @"Software\OldApp", "Mode").Existed, "Registry key should be deleted.");
+                string regBackup = Path.Combine(qVault, regRep.SessionId!, "registry-backup.reg");
+                Assert(File.Exists(regBackup) && File.ReadAllText(regBackup).Contains("dword:00000003", StringComparison.Ordinal), "Real .reg backup missing DWORD value.");
+
+                var (regRestored, regErrors) = qSvc.RestoreSession(regRep.SessionId!, snapSvc);
+                Assert(regRestored >= 2 && regErrors.Count == 0, $"Registry restore failed: {string.Join("; ", regErrors)}");
+                var (exMode, _, modeVal) = memReg.ReadValue("HKCU", @"Software\OldApp", "Mode");
+                var (exNested, _, nestedVal) = memReg.ReadValue("HKCU", @"Software\OldApp\Nested", "Path");
+                Assert(exMode && Equals(modeVal, 3), "Quarantine restore missed HKCU\\Software\\OldApp::Mode.");
+                Assert(exNested && Equals(nestedVal, @"C:\OldApp"), "Quarantine restore missed nested Registry value.");
             }
             finally
             {
                 if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
             }
+        }
+
+        private static void TestSilentUninstallerResolution()
+        {
+            var inno = new InstalledProgramEntry
+            {
+                DisplayName = "InnoDemo",
+                UninstallString = "\"C:\\Apps\\InnoDemo\\unins000.exe\""
+            };
+            var rInno = UninstallerExecutionService.ResolveSilentCommand(inno, preferQuiet: true, _ => "Inno Setup");
+            Assert(rInno.DetectedKind == "InnoSetup" && rInno.Arguments.Contains("/VERYSILENT", StringComparison.OrdinalIgnoreCase), $"Inno silent failed: {rInno.Arguments}");
+
+            var nsis = new InstalledProgramEntry
+            {
+                DisplayName = "NsisDemo",
+                UninstallString = "\"C:\\Apps\\NsisDemo\\uninstall.exe\""
+            };
+            var rNsis = UninstallerExecutionService.ResolveSilentCommand(nsis, preferQuiet: true, _ => "Nullsoft Install System");
+            Assert(rNsis.DetectedKind == "NSIS" && rNsis.Arguments == "/S", $"NSIS silent failed: {rNsis.Arguments}");
+
+            var squirrel = new InstalledProgramEntry
+            {
+                DisplayName = "SqDemo",
+                UninstallString = "\"C:\\Users\\Demo\\AppData\\Local\\SqDemo\\Update.exe\" --uninstall"
+            };
+            var rSq = UninstallerExecutionService.ResolveSilentCommand(squirrel, preferQuiet: true, _ => string.Empty);
+            Assert(rSq.DetectedKind == "Squirrel" && rSq.Arguments.Contains("-s", StringComparison.OrdinalIgnoreCase), $"Squirrel silent failed: {rSq.Arguments}");
+
+            var explicitQuiet = new InstalledProgramEntry
+            {
+                DisplayName = "QuietDemo",
+                UninstallString = "setup.exe",
+                QuietUninstallString = "\"C:\\Apps\\QuietDemo\\setup.exe\" --quiet"
+            };
+            var rQ = UninstallerExecutionService.ResolveSilentCommand(explicitQuiet, preferQuiet: true);
+            Assert(rQ.DetectedKind == "QuietRegistered" && rQ.Arguments == "--quiet", "QuietUninstallString should take priority.");
+        }
+
+        private static void TestScannerTraceMergeAndShortcutTargets()
+        {
+            string tempRoot = Path.Combine(Path.GetTempPath(), $"ct_trace_merge_{Guid.NewGuid():N}");
+            try
+            {
+                string installDir = Path.Combine(tempRoot, "WidgetPro");
+                string tracedCache = Path.Combine(tempRoot, "WidgetExtraData");
+                string shortcutsDir = Path.Combine(tempRoot, "Shortcuts");
+                string aliveTarget = Path.Combine(tempRoot, "AliveTool.exe");
+                Directory.CreateDirectory(installDir);
+                Directory.CreateDirectory(tracedCache);
+                Directory.CreateDirectory(shortcutsDir);
+                File.WriteAllText(aliveTarget, "ok");
+
+                string deadLnk = Path.Combine(shortcutsDir, "Launch Tool.lnk");
+                string aliveLnk = Path.Combine(shortcutsDir, "WidgetPro Live.lnk");
+                File.WriteAllText(deadLnk, "lnk");
+                File.WriteAllText(aliveLnk, "lnk");
+
+                var target = new InstalledProgramEntry
+                {
+                    DisplayName = "WidgetPro",
+                    InstallLocation = installDir
+                };
+                var trace = new InstallTraceRecord
+                {
+                    TraceId = "t1",
+                    Label = "WidgetPro Setup",
+                    CreatedDirectories = new List<string> { tracedCache }
+                };
+
+                var scan = DeepLeftoverScanner.Instance.Scan(target, LeftoverScanDepth.Moderate, customRoots: new[] { tempRoot }, installTrace: trace);
+                Assert(scan.Items.Any(i => i.PathOrKey.Equals(tracedCache, StringComparison.OrdinalIgnoreCase) && i.ConfidenceScore == 99), "Traced directory not merged with score 99.");
+
+                var lnkItems = DeepLeftoverScanner.ScanShortcutsForTest(target, new[] { shortcutsDir }, p =>
+                    p.Equals(deadLnk, StringComparison.OrdinalIgnoreCase)
+                        ? Path.Combine(installDir, "widget.exe")
+                        : aliveTarget);
+
+                Assert(lnkItems.Any(i => i.PathOrKey.Equals(deadLnk, StringComparison.OrdinalIgnoreCase) && i.Confidence == LeftoverConfidence.High), "Broken .lnk pointing into InstallLocation missed.");
+                Assert(!lnkItems.Any(i => i.PathOrKey.Equals(aliveLnk, StringComparison.OrdinalIgnoreCase)), "Shortcut pointing to existing binary must not be flagged.");
+            }
+            finally
+            {
+                if (Directory.Exists(tempRoot)) Directory.Delete(tempRoot, true);
+            }
+        }
+
+        private static void TestShellMenuSafetyAndDisableRoundTrip()
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), $"ct_shell_{Guid.NewGuid():N}");
+            try
+            {
+                var reg = new InMemoryRegistryAccessor();
+                var snapSvc = new SnapshotService(tempDir, reg);
+                var shellSvc = new ShellExtensionService(snapSvc, reg);
+
+                Assert(ShellExtensionService.IsSystemDll(@"C:\Windows\System32\shell32.dll"), "shell32.dll must classify as system protected.");
+
+                var coreEntry = new ShellMenuEntry
+                {
+                    Id = "shellex:*:Open",
+                    Name = "Open",
+                    Kind = ShellMenuEntryKind.ShellEx,
+                    Clsid = "{11111111-1111-1111-1111-111111111111}",
+                    IsSystemProtected = true
+                };
+                var (coreOk, _) = shellSvc.SetEntryEnabled(coreEntry, enabled: false);
+                Assert(!coreOk, "Core protected shell entry must refuse disable.");
+
+                var thirdParty = new ShellMenuEntry
+                {
+                    Id = "shellex:*:7-Zip",
+                    Name = "7-Zip",
+                    Scope = "*",
+                    Kind = ShellMenuEntryKind.ShellEx,
+                    Clsid = "{23170F69-40C1-278A-1000-000100020000}",
+                    IsSystemProtected = false
+                };
+                var (disOk, disErr) = shellSvc.SetEntryEnabled(thirdParty, enabled: false);
+                Assert(disOk && disErr == null && thirdParty.IsDisabled, $"Third-party disable failed: {disErr}");
+                Assert(reg.ReadValue("HKLM", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked", thirdParty.Clsid).Existed, "Blocked CLSID value missing.");
+
+                var restore = snapSvc.Restore(snapSvc.ListSnapshots()[0].SnapshotId);
+                Assert(restore.Success && !reg.ReadValue("HKLM", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Shell Extensions\Blocked", thirdParty.Clsid).Existed, "Snapshot restore must re-enable shell handler.");
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true);
+            }
+        }
+
+        private static void TestCliParserAndAuditExport()
+        {
+            Assert(CliAutomationService.TryParse(new[] { "/preset", "BalancedSafe", "/restore-point" }, out var c1, out _) &&
+                   c1 != null && c1.Kind == CliCommandKind.Preset && c1.TryRestorePoint, "CLI /preset parse failed.");
+            Assert(CliAutomationService.TryParse(new[] { "/tweak", "shell.show_file_extensions", "undo" }, out var c2, out _) &&
+                   c2 != null && c2.Kind == CliCommandKind.Tweak && c2.Action == "undo", "CLI /tweak parse failed.");
+            Assert(!CliAutomationService.TryParse(new[] { "/preset" }, out _, out _), "CLI /preset without ID must fail.");
+
+            var sampleReport = new AuditReport
+            {
+                OsEdition = "Windows 11 Pro (Professional)",
+                BuildNumber = "26100",
+                ProcessCount = 120,
+                ThreadCount = 1500,
+                HandleCount = 45000,
+                PhysicalUsedMb = 4096,
+                PhysicalTotalMb = 16384,
+                Tweaks = new List<AuditTweakRow>
+                {
+                    new() { Id = "shell.show_file_extensions", Category = "ShellVisuals", IsApplied = true, CurrentValue = "HideFileExt=0", TargetValue = "HideFileExt=0" }
+                }
+            };
+            string md = AuditExportService.BuildAuditMarkdown(sampleReport);
+            string json = AuditExportService.BuildAuditJson(sampleReport);
+            Assert(md.Contains("shell.show_file_extensions", StringComparison.Ordinal) && md.Contains("| ShellVisuals |", StringComparison.Ordinal), "Audit Markdown invalid.");
+            Assert(json.Contains("\"SchemaVersion\": 1", StringComparison.Ordinal) && json.Contains("shell.show_file_extensions", StringComparison.Ordinal), "Audit JSON invalid.");
         }
 
         private static void TestInstallTracerDiff()
@@ -354,6 +598,24 @@ namespace CryoTweaks.Tests
                     var win = new MainWindow();
                     Assert(win.WindowStartupLocation == System.Windows.WindowStartupLocation.CenterScreen, "MainWindow must open centered.");
                     win.Close();
+
+                    var batchWiz = new UninstallWizardWindow(new[]
+                    {
+                        (new InstalledProgramEntry { DisplayName = "AppA" }, new LeftoverScanResult { TargetName = "AppA", Depth = LeftoverScanDepth.Moderate }),
+                        (new InstalledProgramEntry { DisplayName = "AppB" }, new LeftoverScanResult { TargetName = "AppB", Depth = LeftoverScanDepth.Moderate })
+                    }, defaultQuarantine: true);
+                    batchWiz.Close();
+
+                    var tracesWin = new InstallTracesWindow();
+                    tracesWin.Close();
+
+                    var inspWin = new SnapshotInspectorWindow(new SystemSnapshot
+                    {
+                        SnapshotId = "test",
+                        Label = "Test Snap",
+                        TriggerSource = "Manual"
+                    });
+                    inspWin.Close();
                 }
                 catch (Exception ex) { uiEx = ex; }
             });

@@ -35,7 +35,9 @@ namespace CryoTweaks.Services
             InstalledProgramEntry target,
             LeftoverScanDepth depth,
             IReadOnlyList<InstalledProgramEntry>? otherInstalledPrograms = null,
-            IEnumerable<string>? customRoots = null)
+            IEnumerable<string>? customRoots = null,
+            InstallTraceRecord? installTrace = null,
+            Func<string, string>? shortcutTargetResolver = null)
         {
             var items = new List<LeftoverItem>();
             var guardNotes = new List<string>();
@@ -44,6 +46,12 @@ namespace CryoTweaks.Services
             string normAppName = NormalizeToken(target.DisplayName);
             string[] appTokens = ExtractMeaningfulTokens(target.DisplayName);
             string normPub = NormalizeToken(target.Publisher);
+
+            // 0. Exact Install Trace findings (if trace exists for this installation)
+            if (installTrace != null)
+            {
+                CollectTracedLeftovers(installTrace, items, guardNotes);
+            }
 
             // 1. Exact InstallLocation leftover check
             if (!string.IsNullOrWhiteSpace(target.InstallLocation) &&
@@ -57,13 +65,13 @@ namespace CryoTweaks.Services
                     Confidence = LeftoverConfidence.High,
                     ConfidenceScore = 98,
                     PathOrKey = target.InstallLocation,
-                    Reason = "Exact InstallLocation directory still exists after uninstall",
+                    Reason = LocalizationService.Get("Scan_Reason_ExactInstallDir", "Exact InstallLocation directory still exists after uninstall"),
                     SizeBytes = size,
                     IsSelected = true
                 });
             }
 
-            // 2. Program Files, ProgramData, AppData Local/Roaming directory scan
+            // 2. Program Files, ProgramData, AppData Local/LocalLow/Roaming directory scan
             foreach (string root in ResolveSearchRoots(customRoots))
             {
                 if (!Directory.Exists(root)) continue;
@@ -73,22 +81,33 @@ namespace CryoTweaks.Services
             // 3. Shortcut & Start Menu links pointing to dead binaries (Dangling Binary Check)
             if (depth >= LeftoverScanDepth.Moderate)
             {
-                ScanBrokenShortcuts(normAppName, appTokens, target.InstallLocation, items);
+                ScanBrokenShortcuts(normAppName, appTokens, target.InstallLocation, items, shortcutTargetResolver);
             }
 
-            // 4. Registry scan (always include uninstall entry if orphaned + Software keys; Run keys in Moderate/Advanced)
+            // 4. Registry, Scheduled Tasks & app-owned Services scan (skipped on isolated custom directory root tests)
             if (customRoots == null)
             {
                 ScanRegistryLeftovers(target, normAppName, appTokens, normPub, siblings, depth, items, guardNotes);
+                if (depth >= LeftoverScanDepth.Moderate)
+                {
+                    ScanScheduledTasksLeftovers(normAppName, appTokens, target.InstallLocation, items);
+                    ScanServiceLeftovers(target.InstallLocation, items);
+                }
             }
 
-            // Deduplicate by PathOrKey
+            // Deduplicate by PathOrKey and stamp source program metadata for single or merged batch reviews
             var deduped = items
                 .GroupBy(i => i.PathOrKey, StringComparer.OrdinalIgnoreCase)
                 .Select(g => g.OrderByDescending(x => x.ConfidenceScore).First())
                 .OrderByDescending(x => x.ConfidenceScore)
                 .ThenBy(x => x.PathOrKey, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+
+            foreach (var it in deduped)
+            {
+                it.SourceProgramName = target.DisplayName;
+                it.SourcePublisher = target.Publisher;
+            }
 
             return new LeftoverScanResult
             {
@@ -100,6 +119,61 @@ namespace CryoTweaks.Services
             };
         }
 
+        private static void CollectTracedLeftovers(InstallTraceRecord trace, List<LeftoverItem> items, List<string> guardNotes)
+        {
+            foreach (string dir in trace.CreatedDirectories)
+            {
+                if (string.IsNullOrWhiteSpace(dir) || !Directory.Exists(dir) || IsDangerousRootPath(dir)) continue;
+                items.Add(new LeftoverItem
+                {
+                    Kind = LeftoverItemKind.Directory,
+                    Confidence = LeftoverConfidence.High,
+                    ConfidenceScore = 99,
+                    PathOrKey = dir,
+                    Reason = LocalizationService.FormatFallback("Scan_Reason_TracedDir", "Recorded during Install Trace '{0}'", trace.Label),
+                    SizeBytes = CalculateDirectorySizeCapped(dir),
+                    IsSelected = true
+                });
+            }
+
+            foreach (string regFull in trace.CreatedRegistryKeys)
+            {
+                if (string.IsNullOrWhiteSpace(regFull)) continue;
+                int sep = regFull.IndexOf('\\');
+                if (sep <= 0) continue;
+                string hiveStr = regFull[..sep];
+                string subKey = regFull[(sep + 1)..];
+                if (string.IsNullOrWhiteSpace(subKey)) continue;
+
+                string leaf = Path.GetFileName(subKey.TrimEnd('\\'));
+                if (ProtectedFolderNames.Contains(leaf)) continue;
+
+                RegistryHive hive = hiveStr.Equals("HKCU", StringComparison.OrdinalIgnoreCase)
+                    ? RegistryHive.CurrentUser
+                    : RegistryHive.LocalMachine;
+                try
+                {
+                    using var baseKey = RegistryKey.OpenBaseKey(hive, RegistryView.Registry64);
+                    using var check = baseKey.OpenSubKey(subKey, writable: false);
+                    if (check == null) continue;
+                    items.Add(new LeftoverItem
+                    {
+                        Kind = LeftoverItemKind.RegistryKey,
+                        Confidence = LeftoverConfidence.High,
+                        ConfidenceScore = 97,
+                        PathOrKey = regFull,
+                        RegistryHive = hive == RegistryHive.CurrentUser ? "HKCU" : "HKLM",
+                        RegistrySubKey = subKey,
+                        Reason = LocalizationService.FormatFallback("Scan_Reason_TracedReg", "Registry key created during Install Trace '{0}'", trace.Label),
+                        IsSelected = true
+                    });
+                }
+                catch { }
+            }
+
+            guardNotes.Add(LocalizationService.FormatFallback("Scan_Guard_TraceApplied", "Install Trace '{0}' applied ({1} dirs, {2} keys checked).", trace.Label, trace.CreatedDirectories.Count, trace.CreatedRegistryKeys.Count));
+        }
+
         private static IEnumerable<string> ResolveSearchRoots(IEnumerable<string>? customRoots)
         {
             if (customRoots != null) return customRoots;
@@ -109,6 +183,7 @@ namespace CryoTweaks.Services
                 Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
                 Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                NativeMethods.GetLocalAppDataLowFolder(),
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
             }.Where(p => !string.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase);
         }
@@ -145,7 +220,7 @@ namespace CryoTweaks.Services
                             Confidence = LeftoverConfidence.High,
                             ConfidenceScore = 92,
                             PathOrKey = dir,
-                            Reason = $"Exact app folder match in {Path.GetFileName(root)}",
+                            Reason = LocalizationService.FormatFallback("Scan_Reason_ExactFolder", "Exact app folder match in {0}", Path.GetFileName(root)),
                             SizeBytes = CalculateDirectorySizeCapped(dir),
                             IsSelected = true
                         });
@@ -169,7 +244,7 @@ namespace CryoTweaks.Services
                                     Confidence = LeftoverConfidence.High,
                                     ConfidenceScore = 90,
                                     PathOrKey = sub,
-                                    Reason = $"App subfolder under publisher '{rawPublisher}'",
+                                    Reason = LocalizationService.FormatFallback("Scan_Reason_PublisherSubfolder", "App subfolder under publisher '{0}'", rawPublisher),
                                     SizeBytes = CalculateDirectorySizeCapped(sub),
                                     IsSelected = true
                                 });
@@ -178,7 +253,7 @@ namespace CryoTweaks.Services
 
                         if (hasSiblings)
                         {
-                            guardNotes.Add($"Sibling Publisher Guard: preserved root '{dir}' because other {rawPublisher} apps are installed.");
+                            guardNotes.Add(LocalizationService.FormatFallback("Scan_Guard_SiblingPublisher", "Sibling Publisher Guard: preserved root '{0}' because other {1} apps are installed.", dir, rawPublisher));
                         }
                         continue;
                     }
@@ -194,7 +269,7 @@ namespace CryoTweaks.Services
                     {
                         if (siblingAppNames.Any(s => normFolder.Contains(s, StringComparison.OrdinalIgnoreCase)))
                         {
-                            guardNotes.Add($"Skipped '{dir}' — matches another installed program token.");
+                            guardNotes.Add(LocalizationService.FormatFallback("Scan_Guard_SiblingSkipped", "Skipped '{0}' — matches another installed program token.", dir));
                             continue;
                         }
 
@@ -205,7 +280,9 @@ namespace CryoTweaks.Services
                             Confidence = isHighMed ? LeftoverConfidence.Moderate : LeftoverConfidence.Low,
                             ConfidenceScore = isHighMed ? 74 : 52,
                             PathOrKey = dir,
-                            Reason = isHighMed ? "Folder matches product token (review recommended)" : "Fuzzy partial name match (Advanced)",
+                            Reason = isHighMed
+                                ? LocalizationService.Get("Scan_Reason_ProductToken", "Folder matches product token (review recommended)")
+                                : LocalizationService.Get("Scan_Reason_FuzzyPartial", "Fuzzy partial name match (Advanced)"),
                             SizeBytes = CalculateDirectorySizeCapped(dir),
                             IsSelected = false
                         });
@@ -218,14 +295,25 @@ namespace CryoTweaks.Services
             }
         }
 
-        private static void ScanBrokenShortcuts(string normAppName, string[] appTokens, string installLoc, List<LeftoverItem> items)
+        private static void ScanBrokenShortcuts(
+            string normAppName,
+            string[] appTokens,
+            string installLoc,
+            List<LeftoverItem> items,
+            Func<string, string>? shortcutTargetResolver = null,
+            IEnumerable<string>? customShortcutRoots = null)
         {
-            string[] startMenuRoots =
+            string[] startMenuRoots = customShortcutRoots?.ToArray() ?? new[]
             {
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "Programs"),
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs"),
                 Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
             };
+
+            string normInstallLoc = string.IsNullOrWhiteSpace(installLoc)
+                ? string.Empty
+                : installLoc.TrimEnd('\\') + "\\";
+            var resolver = shortcutTargetResolver ?? NativeMethods.ResolveShortcutTarget;
 
             foreach (string root in startMenuRoots.Where(Directory.Exists))
             {
@@ -234,25 +322,64 @@ namespace CryoTweaks.Services
                     foreach (string lnk in Directory.EnumerateFiles(root, "*.lnk", SearchOption.AllDirectories))
                     {
                         string name = NormalizeToken(Path.GetFileNameWithoutExtension(lnk));
-                        if (name.Length < 4) continue;
-                        bool nameMatch = (normAppName.Length >= 4 && name.Contains(normAppName, StringComparison.OrdinalIgnoreCase)) ||
-                                         appTokens.Any(t => t.Length >= 5 && name.Contains(t, StringComparison.OrdinalIgnoreCase));
-                        if (!nameMatch) continue;
+                        bool nameMatch = name.Length >= 4 &&
+                                         ((normAppName.Length >= 4 && name.Contains(normAppName, StringComparison.OrdinalIgnoreCase)) ||
+                                          appTokens.Any(t => t.Length >= 5 && name.Contains(t, StringComparison.OrdinalIgnoreCase)));
 
-                        items.Add(new LeftoverItem
+                        string targetExe = resolver(lnk);
+                        bool targetInInstallLoc = !string.IsNullOrWhiteSpace(normInstallLoc) &&
+                                                  !string.IsNullOrWhiteSpace(targetExe) &&
+                                                  targetExe.StartsWith(normInstallLoc, StringComparison.OrdinalIgnoreCase);
+                        bool targetMissing = !string.IsNullOrWhiteSpace(targetExe) && !File.Exists(targetExe);
+
+                        if (targetInInstallLoc && targetMissing)
                         {
-                            Kind = LeftoverItemKind.Shortcut,
-                            Confidence = LeftoverConfidence.Moderate,
-                            ConfidenceScore = 80,
-                            PathOrKey = lnk,
-                            Reason = "Orphaned shortcut matching removed application",
-                            SizeBytes = new FileInfo(lnk).Length,
-                            IsSelected = true
-                        });
+                            items.Add(new LeftoverItem
+                            {
+                                Kind = LeftoverItemKind.Shortcut,
+                                Confidence = LeftoverConfidence.High,
+                                ConfidenceScore = 93,
+                                PathOrKey = lnk,
+                                TargetExecutablePath = targetExe,
+                                Reason = LocalizationService.FormatFallback("Scan_Reason_ShortcutTargetMissing", "Shortcut targets missing binary: {0}", targetExe),
+                                SizeBytes = new FileInfo(lnk).Length,
+                                IsSelected = true
+                            });
+                        }
+                        else if (nameMatch && (string.IsNullOrWhiteSpace(targetExe) || targetMissing))
+                        {
+                            items.Add(new LeftoverItem
+                            {
+                                Kind = LeftoverItemKind.Shortcut,
+                                Confidence = LeftoverConfidence.Moderate,
+                                ConfidenceScore = 80,
+                                PathOrKey = lnk,
+                                TargetExecutablePath = targetExe,
+                                Reason = LocalizationService.Get("Scan_Reason_OrphanedShortcut", "Orphaned shortcut matching removed application"),
+                                SizeBytes = new FileInfo(lnk).Length,
+                                IsSelected = true
+                            });
+                        }
                     }
                 }
                 catch { }
             }
+        }
+
+        public static IReadOnlyList<LeftoverItem> ScanShortcutsForTest(
+            InstalledProgramEntry target,
+            IEnumerable<string> shortcutRoots,
+            Func<string, string> targetResolver)
+        {
+            var items = new List<LeftoverItem>();
+            ScanBrokenShortcuts(
+                NormalizeToken(target.DisplayName),
+                ExtractMeaningfulTokens(target.DisplayName),
+                target.InstallLocation,
+                items,
+                targetResolver,
+                shortcutRoots);
+            return items;
         }
 
         private static void ScanRegistryLeftovers(
@@ -265,34 +392,48 @@ namespace CryoTweaks.Services
             List<LeftoverItem> items,
             List<string> guardNotes)
         {
-            // Software keys
+            // Software keys (64-bit HKCU, 64-bit HKLM, 32-bit WOW6432Node)
             ScanSoftwareRegHive(RegistryHive.CurrentUser, "HKCU", "Software", normAppName, appTokens, normPub, siblings, depth, items, guardNotes);
             ScanSoftwareRegHive(RegistryHive.LocalMachine, "HKLM", "SOFTWARE", normAppName, appTokens, normPub, siblings, depth, items, guardNotes);
+            ScanSoftwareRegHive(RegistryHive.LocalMachine, "HKLM", @"SOFTWARE\WOW6432Node", normAppName, appTokens, normPub, siblings, depth, items, guardNotes);
 
-            // Auto-Run dangling binary check
+            // Auto-Run & RunOnce dangling binary check (64-bit + WOW6432Node)
             if (depth >= LeftoverScanDepth.Moderate)
             {
                 ScanDanglingRunEntries(RegistryHive.CurrentUser, "HKCU", @"Software\Microsoft\Windows\CurrentVersion\Run", normAppName, appTokens, target.InstallLocation, items);
+                ScanDanglingRunEntries(RegistryHive.CurrentUser, "HKCU", @"Software\Microsoft\Windows\CurrentVersion\RunOnce", normAppName, appTokens, target.InstallLocation, items);
                 ScanDanglingRunEntries(RegistryHive.LocalMachine, "HKLM", @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", normAppName, appTokens, target.InstallLocation, items);
+                ScanDanglingRunEntries(RegistryHive.LocalMachine, "HKLM", @"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce", normAppName, appTokens, target.InstallLocation, items);
+                ScanDanglingRunEntries(RegistryHive.LocalMachine, "HKLM", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run", normAppName, appTokens, target.InstallLocation, items);
+                ScanDanglingRunEntries(RegistryHive.LocalMachine, "HKLM", @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\RunOnce", normAppName, appTokens, target.InstallLocation, items);
             }
 
             // Uninstall key itself if still lingering after uninstaller
             if (!string.IsNullOrWhiteSpace(target.RegistryKeyPath))
             {
                 RegistryHive h = target.RegistryHive == "HKCU" ? RegistryHive.CurrentUser : RegistryHive.LocalMachine;
-                using var baseKey = RegistryKey.OpenBaseKey(h, RegistryView.Registry64);
+                RegistryView view = target.Id.StartsWith("HKLM32:", StringComparison.OrdinalIgnoreCase)
+                    ? RegistryView.Registry32
+                    : RegistryView.Registry64;
+                using var baseKey = RegistryKey.OpenBaseKey(h, view);
                 using var check = baseKey.OpenSubKey(target.RegistryKeyPath);
                 if (check != null)
                 {
+                    string normalizedSubKey = view == RegistryView.Registry32 &&
+                                              target.RegistryKeyPath.StartsWith(@"SOFTWARE\WOW6432Node\", StringComparison.OrdinalIgnoreCase)
+                        ? target.RegistryKeyPath
+                        : (view == RegistryView.Registry32 && target.RegistryKeyPath.StartsWith(@"SOFTWARE\", StringComparison.OrdinalIgnoreCase)
+                            ? @"SOFTWARE\WOW6432Node\" + target.RegistryKeyPath[@"SOFTWARE\".Length..]
+                            : target.RegistryKeyPath);
                     items.Add(new LeftoverItem
                     {
                         Kind = LeftoverItemKind.RegistryKey,
                         Confidence = LeftoverConfidence.High,
                         ConfidenceScore = 96,
-                        PathOrKey = $@"{target.RegistryHive}\{target.RegistryKeyPath}",
+                        PathOrKey = $@"{target.RegistryHive}\{normalizedSubKey}",
                         RegistryHive = target.RegistryHive,
-                        RegistrySubKey = target.RegistryKeyPath,
-                        Reason = "Lingering Uninstall registration key",
+                        RegistrySubKey = normalizedSubKey,
+                        Reason = LocalizationService.Get("Scan_Reason_LingeringUninstall", "Lingering Uninstall registration key"),
                         IsSelected = true
                     });
                 }
@@ -319,7 +460,8 @@ namespace CryoTweaks.Services
 
                 foreach (string keyName in soft.GetSubKeyNames())
                 {
-                    if (ProtectedFolderNames.Contains(keyName) ||
+                    if (keyName.Equals("WOW6432Node", StringComparison.OrdinalIgnoreCase) ||
+                        ProtectedFolderNames.Contains(keyName) ||
                         keyName.Equals("Policies", StringComparison.OrdinalIgnoreCase) ||
                         keyName.Equals("Classes", StringComparison.OrdinalIgnoreCase) ||
                         keyName.Equals("Clients", StringComparison.OrdinalIgnoreCase))
@@ -341,7 +483,7 @@ namespace CryoTweaks.Services
                             PathOrKey = $@"{hiveLabel}\{sub}",
                             RegistryHive = hiveLabel,
                             RegistrySubKey = sub,
-                            Reason = $"Exact application Registry key in {hiveLabel}\\{basePath}",
+                            Reason = LocalizationService.FormatFallback("Scan_Reason_ExactRegKey", "Exact application Registry key in {0}\\{1}", hiveLabel, basePath),
                             IsSelected = true
                         });
                         continue;
@@ -368,7 +510,7 @@ namespace CryoTweaks.Services
                                         PathOrKey = $@"{hiveLabel}\{sub}",
                                         RegistryHive = hiveLabel,
                                         RegistrySubKey = sub,
-                                        Reason = "Application key under publisher branch",
+                                        Reason = LocalizationService.Get("Scan_Reason_PublisherRegKey", "Application key under publisher branch"),
                                         IsSelected = true
                                     });
                                 }
@@ -382,7 +524,7 @@ namespace CryoTweaks.Services
                     {
                         if (siblings.Any(s => normKey.Contains(s, StringComparison.OrdinalIgnoreCase)))
                         {
-                            guardNotes.Add($"Protected Registry key '{hiveLabel}\\{basePath}\\{keyName}' (sibling software match).");
+                            guardNotes.Add(LocalizationService.FormatFallback("Scan_Guard_SiblingReg", "Protected Registry key '{0}\\{1}\\{2}' (sibling software match).", hiveLabel, basePath, keyName));
                             continue;
                         }
 
@@ -395,7 +537,7 @@ namespace CryoTweaks.Services
                             PathOrKey = $@"{hiveLabel}\{sub}",
                             RegistryHive = hiveLabel,
                             RegistrySubKey = sub,
-                            Reason = "Product token Registry key match (Advanced — verify before deleting)",
+                            Reason = LocalizationService.Get("Scan_Reason_TokenRegKey", "Product token Registry key match (Advanced — verify before deleting)"),
                             IsSelected = false
                         });
                     }
@@ -441,10 +583,159 @@ namespace CryoTweaks.Services
                             PathOrKey = $@"{hiveLabel}\{runSubKey}::{valName}",
                             RegistryHive = hiveLabel,
                             RegistrySubKey = runSubKey,
-                            Reason = $"Dangling startup entry pointing to missing executable: {exe}",
+                            TargetExecutablePath = exe,
+                            Reason = LocalizationService.FormatFallback("Scan_Reason_DanglingRun", "Dangling startup entry pointing to missing executable: {0}", exe),
                             IsSelected = true
                         });
                     }
+                }
+            }
+            catch { }
+        }
+
+        private static void ScanScheduledTasksLeftovers(
+            string normAppName,
+            string[] appTokens,
+            string installLocation,
+            List<LeftoverItem> items)
+        {
+            string normInstallLoc = string.IsNullOrWhiteSpace(installLocation)
+                ? string.Empty
+                : installLocation.TrimEnd('\\') + "\\";
+
+            try
+            {
+                var taskServiceType = Type.GetTypeFromProgID("Schedule.Service");
+                if (taskServiceType == null) return;
+                dynamic service = Activator.CreateInstance(taskServiceType)!;
+                service.Connect();
+                dynamic root = service.GetFolder(@"\");
+                ScanTaskFolderRecursive(root, normAppName, appTokens, normInstallLoc, items);
+            }
+            catch { }
+        }
+
+        private static void ScanTaskFolderRecursive(
+            dynamic folder,
+            string normAppName,
+            string[] appTokens,
+            string normInstallLoc,
+            List<LeftoverItem> items)
+        {
+            string folderPath;
+            try { folderPath = (string)folder.Path; }
+            catch { return; }
+
+            if (folderPath.StartsWith(@"\Microsoft\Windows", StringComparison.OrdinalIgnoreCase)) return;
+
+            try
+            {
+                dynamic tasks = folder.GetTasks(1); // TASK_ENUM_HIDDEN
+                foreach (dynamic task in tasks)
+                {
+                    try
+                    {
+                        string taskPath = (string)task.Path;
+                        string taskName = (string)task.Name;
+                        if (taskPath.Contains("CryoTweaks", StringComparison.OrdinalIgnoreCase) ||
+                            taskPath.Contains("CryoTray", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        string actionExe = string.Empty;
+                        try
+                        {
+                            foreach (dynamic act in task.Definition.Actions)
+                            {
+                                string? rawPath = act.Path as string;
+                                if (!string.IsNullOrWhiteSpace(rawPath))
+                                {
+                                    actionExe = ExtractExecutablePath(rawPath);
+                                    break;
+                                }
+                            }
+                        }
+                        catch { }
+
+                        bool exeInInstall = !string.IsNullOrWhiteSpace(normInstallLoc) &&
+                                            !string.IsNullOrWhiteSpace(actionExe) &&
+                                            actionExe.StartsWith(normInstallLoc, StringComparison.OrdinalIgnoreCase);
+                        bool missingExe = !string.IsNullOrWhiteSpace(actionExe) && !File.Exists(actionExe);
+                        string normTask = NormalizeToken(taskName);
+                        bool nameMatch = normTask.Length >= 4 &&
+                                         ((normAppName.Length >= 4 && normTask.Contains(normAppName, StringComparison.OrdinalIgnoreCase)) ||
+                                          appTokens.Any(t => t.Length >= 5 && normTask.Contains(t, StringComparison.OrdinalIgnoreCase)));
+
+                        if ((exeInInstall && missingExe) || (nameMatch && missingExe))
+                        {
+                            items.Add(new LeftoverItem
+                            {
+                                Kind = LeftoverItemKind.ScheduledTask,
+                                Confidence = exeInInstall ? LeftoverConfidence.High : LeftoverConfidence.Moderate,
+                                ConfidenceScore = exeInInstall ? 91 : 79,
+                                PathOrKey = taskPath,
+                                TargetExecutablePath = actionExe,
+                                Reason = LocalizationService.FormatFallback("Scan_Reason_OrphanedTask", "Scheduled task pointing to missing binary: {0}", actionExe),
+                                IsSelected = true
+                            });
+                        }
+                    }
+                    catch { }
+                }
+
+                dynamic subFolders = folder.GetFolders(0);
+                foreach (dynamic sub in subFolders)
+                {
+                    ScanTaskFolderRecursive(sub, normAppName, appTokens, normInstallLoc, items);
+                }
+            }
+            catch { }
+        }
+
+        private static void ScanServiceLeftovers(string installLocation, List<LeftoverItem> items)
+        {
+            if (string.IsNullOrWhiteSpace(installLocation)) return;
+            string normInstallLoc = installLocation.TrimEnd('\\') + "\\";
+
+            try
+            {
+                using var baseKey = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                using var svcs = baseKey.OpenSubKey(@"SYSTEM\CurrentControlSet\Services", writable: false);
+                if (svcs == null) return;
+
+                foreach (string svcName in svcs.GetSubKeyNames())
+                {
+                    if (ServicesManagerService.Instance.IsProtectedCoreService(svcName)) continue;
+                    try
+                    {
+                        using var svcKey = svcs.OpenSubKey(svcName, writable: false);
+                        string? imgPath = svcKey?.GetValue("ImagePath")?.ToString();
+                        if (string.IsNullOrWhiteSpace(imgPath)) continue;
+
+                        string exe = ExtractExecutablePath(imgPath);
+                        if (string.IsNullOrWhiteSpace(exe) || !exe.StartsWith(normInstallLoc, StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        bool missingExe = !File.Exists(exe);
+                        items.Add(new LeftoverItem
+                        {
+                            Kind = LeftoverItemKind.Service,
+                            Confidence = missingExe ? LeftoverConfidence.High : LeftoverConfidence.Moderate,
+                            ConfidenceScore = missingExe ? 94 : 76,
+                            PathOrKey = $@"HKLM\SYSTEM\CurrentControlSet\Services\{svcName}",
+                            RegistryHive = "HKLM",
+                            RegistrySubKey = $@"SYSTEM\CurrentControlSet\Services\{svcName}",
+                            TargetExecutablePath = exe,
+                            Reason = missingExe
+                                ? LocalizationService.FormatFallback("Scan_Reason_ServiceMissing", "Orphaned Windows service targeting missing binary: {0}", exe)
+                                : LocalizationService.FormatFallback("Scan_Reason_ServiceInDir", "App-owned Windows service inside install folder: {0}", svcName),
+                            IsSelected = missingExe
+                        });
+                    }
+                    catch { }
                 }
             }
             catch { }
@@ -518,7 +809,7 @@ namespace CryoTweaks.Services
             catch { return Array.Empty<string>(); }
         }
 
-        private static long CalculateDirectorySizeCapped(string dir)
+        internal static long CalculateDirectorySizeCapped(string dir)
         {
             long total = 0;
             int filesScanned = 0;

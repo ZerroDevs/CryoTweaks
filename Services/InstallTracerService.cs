@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using CryoTweaks.Models;
 using Microsoft.Win32;
 
 namespace CryoTweaks.Services
@@ -16,8 +17,10 @@ namespace CryoTweaks.Services
         public HashSet<string> PreDirectories { get; init; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> PreHkcuUninstall { get; init; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> PreHklmUninstall { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> PreHklm32Uninstall { get; init; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> PreHkcuSoftware { get; init; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> PreHklmSoftware { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> PreHklm32Software { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     }
 
     public sealed class InstallTraceRecord
@@ -68,8 +71,10 @@ namespace CryoTweaks.Services
                 PreDirectories = CaptureTopLevelDirs(roots),
                 PreHkcuUninstall = trackDefaultRegistry ? CaptureSubKeys(RegistryHive.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Uninstall") : new(StringComparer.OrdinalIgnoreCase),
                 PreHklmUninstall = trackDefaultRegistry ? CaptureSubKeys(RegistryHive.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall") : new(StringComparer.OrdinalIgnoreCase),
+                PreHklm32Uninstall = trackDefaultRegistry ? CaptureSubKeys(RegistryHive.LocalMachine, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall") : new(StringComparer.OrdinalIgnoreCase),
                 PreHkcuSoftware = trackDefaultRegistry ? CaptureSubKeys(RegistryHive.CurrentUser, "Software") : new(StringComparer.OrdinalIgnoreCase),
-                PreHklmSoftware = trackDefaultRegistry ? CaptureSubKeys(RegistryHive.LocalMachine, "SOFTWARE") : new(StringComparer.OrdinalIgnoreCase)
+                PreHklmSoftware = trackDefaultRegistry ? CaptureSubKeys(RegistryHive.LocalMachine, "SOFTWARE") : new(StringComparer.OrdinalIgnoreCase),
+                PreHklm32Software = trackDefaultRegistry ? CaptureSubKeys(RegistryHive.LocalMachine, @"SOFTWARE\WOW6432Node") : new(StringComparer.OrdinalIgnoreCase)
             };
 
             _activeBaseline = baseline;
@@ -97,6 +102,10 @@ namespace CryoTweaks.Services
                 {
                     createdKeys.Add($@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{k}");
                 }
+                foreach (string k in CaptureSubKeys(RegistryHive.LocalMachine, @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall").Except(pre.PreHklm32Uninstall))
+                {
+                    createdKeys.Add($@"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\{k}");
+                }
                 foreach (string k in CaptureSubKeys(RegistryHive.CurrentUser, "Software").Except(pre.PreHkcuSoftware))
                 {
                     createdKeys.Add($@"HKCU\Software\{k}");
@@ -104,6 +113,10 @@ namespace CryoTweaks.Services
                 foreach (string k in CaptureSubKeys(RegistryHive.LocalMachine, "SOFTWARE").Except(pre.PreHklmSoftware))
                 {
                     createdKeys.Add($@"HKLM\SOFTWARE\{k}");
+                }
+                foreach (string k in CaptureSubKeys(RegistryHive.LocalMachine, @"SOFTWARE\WOW6432Node").Except(pre.PreHklm32Software))
+                {
+                    createdKeys.Add($@"HKLM\SOFTWARE\WOW6432Node\{k}");
                 }
             }
 
@@ -136,6 +149,52 @@ namespace CryoTweaks.Services
                 catch { }
             }
             return list.OrderByDescending(r => r.CapturedUtc).ToList();
+        }
+
+        public bool DeleteTrace(string traceId)
+        {
+            if (string.IsNullOrWhiteSpace(traceId)) return false;
+            string path = Path.Combine(_tracesDir, $"{traceId}.json");
+            if (!File.Exists(path)) return false;
+            File.Delete(path);
+            return true;
+        }
+
+        public InstallTraceRecord? FindMatchingTrace(InstalledProgramEntry target, IReadOnlyList<InstallTraceRecord>? traces = null)
+        {
+            var pool = traces ?? ListTraces();
+            if (pool.Count == 0) return null;
+
+            if (!string.IsNullOrWhiteSpace(target.InstallLocation))
+            {
+                string normLoc = target.InstallLocation.TrimEnd('\\');
+                var byDir = pool.FirstOrDefault(t => t.CreatedDirectories.Any(d =>
+                    d.TrimEnd('\\').Equals(normLoc, StringComparison.OrdinalIgnoreCase) ||
+                    normLoc.StartsWith(d.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)));
+                if (byDir != null) return byDir;
+            }
+
+            if (!string.IsNullOrWhiteSpace(target.RegistryKeyPath))
+            {
+                string regFull = $@"{target.RegistryHive}\{target.RegistryKeyPath}";
+                var byKey = pool.FirstOrDefault(t => t.CreatedRegistryKeys.Any(k =>
+                    k.Equals(regFull, StringComparison.OrdinalIgnoreCase)));
+                if (byKey != null) return byKey;
+            }
+
+            string normApp = DeepLeftoverScanner.NormalizeToken(target.DisplayName);
+            if (normApp.Length >= 4)
+            {
+                return pool.FirstOrDefault(t =>
+                {
+                    string normLabel = DeepLeftoverScanner.NormalizeToken(t.Label);
+                    return normLabel.Length >= 4 &&
+                           (normLabel.Contains(normApp, StringComparison.OrdinalIgnoreCase) ||
+                            normApp.Contains(normLabel, StringComparison.OrdinalIgnoreCase));
+                });
+            }
+
+            return null;
         }
 
         private static HashSet<string> CaptureTopLevelDirs(string[] roots)

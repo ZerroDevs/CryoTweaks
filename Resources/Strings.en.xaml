@@ -15,6 +15,7 @@
     <sys:String x:Key="Nav_Uninstaller">Deep Uninstaller</sys:String>
     <sys:String x:Key="Nav_Processes">Process &amp; Services</sys:String>
     <sys:String x:Key="Nav_Tweaks">Tweaks Explorer</sys:String>
+    <sys:String x:Key="Nav_ShellMenu">Shell Context Menu</sys:String>
     <sys:String x:Key="Nav_Appx">AppX &amp; Bloatware</sys:String>
     <sys:String x:Key="Nav_Snapshots">Snapshots &amp; Settings</sys:String>
 
@@ -33,6 +34,8 @@
     <sys:String x:Key="Uninst_HunterBtn">Window Hunter</sys:String>
     <sys:String x:Key="Uninst_StartTrace">Start Install Trace</sys:String>
     <sys:String x:Key="Uninst_StopTrace">Capture Trace Diff</sys:String>
+    <sys:String x:Key="Uninst_TracesBtn">Traces ({0})</sys:String>
+    <sys:String x:Key="Uninst_FilterOrphaned">Orphaned Only</sys:String>
 
     <sys:String x:Key="Proc_Heading">Process Reduction &amp; Windows Services</sys:String>
     <sys:String x:Key="Proc_Sub">Monitor kernel Process/Thread/Handle counts, inspect service dependents, and toggle telemetry tasks.</sys:String>
@@ -46,6 +49,15 @@
     <sys:String x:Key="Tweaks_Apply">Apply</sys:String>
     <sys:String x:Key="Tweaks_Undo">Undo</sys:String>
     <sys:String x:Key="Tweaks_Reprobe">Re-Probe OS</sys:String>
+    <sys:String x:Key="Tweaks_ExportAudit">Export Audit...</sys:String>
+
+    <sys:String x:Key="Shell_Heading">Shell Context-Menu &amp; Extension Cleaner</sys:String>
+    <sys:String x:Key="Shell_Sub">Non-destructively disable third-party right-click handlers via Shell Extensions\Blocked or LegacyDisable with Snapshot rollback.</sys:String>
+    <sys:String x:Key="Shell_FilterThirdParty">Third-Party</sys:String>
+    <sys:String x:Key="Shell_FilterAll">All Entries</sys:String>
+    <sys:String x:Key="Shell_FilterDisabled">Disabled</sys:String>
+    <sys:String x:Key="Shell_Disable">Disable Entry</sys:String>
+    <sys:String x:Key="Shell_Enable">Enable Entry</sys:String>
 
     <sys:String x:Key="Appx_Heading">AppX &amp; Microsoft Store Bloatware Studio</sys:String>
     <sys:String x:Key="Appx_Sub">System-protected core packages are locked. Removals are logged so you can reinstall from Microsoft Store later.</sys:String>
@@ -55,10 +67,62 @@
 
     <sys:String x:Key="Snap_Heading">Snapshots, Quarantine &amp; Preferences</sys:String>
     <sys:String x:Key="Snap_CaptureManual">Capture Manual Baseline</sys:String>
+    <sys:String x:Key="Snap_Inspect">Inspect Diff</sys:String>
     <sys:String x:Key="Snap_Restore">Restore Snapshot</sys:String>
     <sys:String x:Key="Snap_ExportReg">Export .reg</sys:String>
-    <sys:String x:Key="Snap_QuarantineRestore">Restore Quarantined Files</sys:String>
+    <sys:String x:Key="Snap_QuarantineRestore">Restore Quarantined Items</sys:String>
     <sys:String x:Key="Snap_QuarantinePurge">Purge Selected</sys:String>
+    <sys:String x:Key="Snap_PurgeConfirmTitle">Confirm Permanent Purge</sys:String>
+    <sys:String x:Key="Snap_PurgeConfirmBody">Permanently delete Quarantine session '{0}' ({1} files, {2} registry entries)? This cannot be undone.</sys:String>
+
+    <sys:String x:Key="Common_Close">Close</sys:String>
+    <sys:String x:Key="Wiz_Title">CryoUninstaller Leftover Review</sys:String>
+    <sys:String x:Key="Wiz_HeaderSingle">Leftovers Found for '{0}'</sys:String>
+    <sys:String x:Key="Wiz_HeaderBatch">Batch Leftover Review ({0} applications)</sys:String>
+    <sys:String x:Key="Wiz_Summary">Depth: {0}  |  {1} item(s)  |  Total recoverable: {2:0.00} MB</sys:String>
+    <sys:String x:Key="Wiz_CleanEmpty">Clean uninstall! No leftover traces detected.</sys:String>
+    <sys:String x:Key="Wiz_QuarantineCheck">Stage deleted files &amp; Registry keys into Cryo Quarantine (reversible recovery)</sys:String>
+    <sys:String x:Key="Wiz_Skip">Skip Cleanup</sys:String>
+    <sys:String x:Key="Wiz_Clean">Clean Selected Leftovers</sys:String>
+
+    <sys:String x:Key="Traces_WindowTitle">Saved Install Traces</sys:String>
+    <sys:String x:Key="Traces_Heading">Saved Install Tracer Captures</sys:String>
+    <sys:String x:Key="Traces_Sub">Inspect exact directories and Registry keys recorded during monitored installations, or run trace-guided cleanup.</sys:String>
+    <sys:String x:Key="Traces_Empty">No saved install traces yet. Click 'Start Install Trace' before running a setup.</sys:String>
+    <sys:String x:Key="Traces_SelectHint">Select a saved trace to inspect captured folders and Registry keys</sys:String>
+    <sys:String x:Key="Traces_Delete">Delete Trace</sys:String>
+    <sys:String x:Key="Traces_ScanClean">Scan &amp; Clean Using Trace</sys:String>
+
+    <sys:String x:Key="SnapInsp_Title">Snapshot Diff Inspector</sys:String>
+    <sys:String x:Key="SnapInsp_RegHeader">Captured Registry Entries &amp; Live OS Comparison</sys:String>
+    <sys:String x:Key="SnapInsp_SvcTaskHeader">Captured Services &amp; Scheduled Tasks</sys:String>
+    <sys:String x:Key="SnapInsp_ShaOk">SHA-256 Verified</sys:String>
+    <sys:String x:Key="SnapInsp_ShaFail">Integrity Mismatch</sys:String>
+    <sys:String x:Key="SnapInsp_ActRestore">Restore</sys:String>
+    <sys:String x:Key="SnapInsp_ActDelete">Delete (Added)</sys:String>
+    <sys:String x:Key="SnapInsp_NoSvcTasks">No services or scheduled tasks captured in this snapshot.</sys:String>
+
+    <sys:String x:Key="Scan_Reason_ExactInstallDir">Exact InstallLocation directory still exists after uninstall</sys:String>
+    <sys:String x:Key="Scan_Reason_TracedDir">Recorded during Install Trace '{0}'</sys:String>
+    <sys:String x:Key="Scan_Reason_TracedReg">Registry key created during Install Trace '{0}'</sys:String>
+    <sys:String x:Key="Scan_Guard_TraceApplied">Install Trace '{0}' applied ({1} dirs, {2} keys checked).</sys:String>
+    <sys:String x:Key="Scan_Reason_ExactFolder">Exact app folder match in {0}</sys:String>
+    <sys:String x:Key="Scan_Reason_PublisherSubfolder">App subfolder under publisher '{0}'</sys:String>
+    <sys:String x:Key="Scan_Guard_SiblingPublisher">Sibling Publisher Guard: preserved root '{0}' because other {1} apps are installed.</sys:String>
+    <sys:String x:Key="Scan_Guard_SiblingSkipped">Skipped '{0}' — matches another installed program token.</sys:String>
+    <sys:String x:Key="Scan_Reason_ProductToken">Folder matches product token (review recommended)</sys:String>
+    <sys:String x:Key="Scan_Reason_FuzzyPartial">Fuzzy partial name match (Advanced)</sys:String>
+    <sys:String x:Key="Scan_Reason_ShortcutTargetMissing">Shortcut targets missing binary: {0}</sys:String>
+    <sys:String x:Key="Scan_Reason_OrphanedShortcut">Orphaned shortcut matching removed application</sys:String>
+    <sys:String x:Key="Scan_Reason_LingeringUninstall">Lingering Uninstall registration key</sys:String>
+    <sys:String x:Key="Scan_Reason_ExactRegKey">Exact application Registry key in {0}\{1}</sys:String>
+    <sys:String x:Key="Scan_Reason_PublisherRegKey">Application key under publisher branch</sys:String>
+    <sys:String x:Key="Scan_Guard_SiblingReg">Protected Registry key '{0}\{1}\{2}' (sibling software match).</sys:String>
+    <sys:String x:Key="Scan_Reason_TokenRegKey">Product token Registry key match (Advanced — verify before deleting)</sys:String>
+    <sys:String x:Key="Scan_Reason_DanglingRun">Dangling startup entry pointing to missing executable: {0}</sys:String>
+    <sys:String x:Key="Scan_Reason_OrphanedTask">Scheduled task pointing to missing binary: {0}</sys:String>
+    <sys:String x:Key="Scan_Reason_ServiceMissing">Orphaned Windows service targeting missing binary: {0}</sys:String>
+    <sys:String x:Key="Scan_Reason_ServiceInDir">App-owned Windows service inside install folder: {0}</sys:String>
 
     <sys:String x:Key="Set_CloseToTray">Close to system tray (keeps process warm; off = exit completely to 0 MB RAM)</sys:String>
     <sys:String x:Key="Set_Language">Interface Language</sys:String>

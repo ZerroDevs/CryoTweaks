@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.ServiceProcess;
 using System.Text;
 using System.Text.Json;
 using CryoTweaks.Models;
+using Microsoft.Win32;
 
 namespace CryoTweaks.Services
 {
@@ -67,10 +69,7 @@ namespace CryoTweaks.Services
             var errors = new List<string>();
             int removed = 0;
             int quarantinedCount = 0;
-            var regBackupBuilder = new StringBuilder();
-            regBackupBuilder.AppendLine("Windows Registry Editor Version 5.00");
-            regBackupBuilder.AppendLine($"; CryoTweaks Pre-Cleanup Backup for {programName}");
-            regBackupBuilder.AppendLine();
+            var regAcc = (snapshotService ?? SnapshotService.Instance).RegistryAccessor;
 
             foreach (var item in items)
             {
@@ -119,19 +118,102 @@ namespace CryoTweaks.Services
                              !string.IsNullOrWhiteSpace(item.RegistryHive) &&
                              !string.IsNullOrWhiteSpace(item.RegistrySubKey))
                     {
-                        var regAcc = (snapshotService ?? SnapshotService.Instance).RegistryAccessor;
                         if (item.PathOrKey.Contains("::", StringComparison.Ordinal))
                         {
                             string valueName = item.PathOrKey.Split("::", 2)[1];
-                            regBackupBuilder.AppendLine($"; Deleted value {item.RegistryHive}\\{item.RegistrySubKey}\\{valueName}");
+                            if (useQuarantine)
+                            {
+                                var (existed, kind, val) = regAcc.ReadValue(item.RegistryHive, item.RegistrySubKey, valueName);
+                                if (existed)
+                                {
+                                    session.RegistryEntries.Add(new RegistrySnapshotEntry
+                                    {
+                                        Hive = item.RegistryHive,
+                                        SubKey = item.RegistrySubKey,
+                                        ValueName = valueName,
+                                        ExistedBefore = true,
+                                        ValueKind = kind.ToString(),
+                                        SerializedValue = SnapshotService.SerializeValue(kind, val)
+                                    });
+                                }
+                            }
                             regAcc.DeleteValue(item.RegistryHive, item.RegistrySubKey, valueName);
                         }
                         else
                         {
-                            regBackupBuilder.AppendLine($"; Deleted key {item.RegistryHive}\\{item.RegistrySubKey}");
+                            if (useQuarantine)
+                            {
+                                var captured = regAcc.EnumerateSubKeyTree(item.RegistryHive, item.RegistrySubKey);
+                                session.DeletedSubKeyRoots.Add($"{item.RegistryHive}|{item.RegistrySubKey}");
+                                foreach (var (subKey, valueName, kind, val) in captured)
+                                {
+                                    session.RegistryEntries.Add(new RegistrySnapshotEntry
+                                    {
+                                        Hive = item.RegistryHive,
+                                        SubKey = subKey,
+                                        ValueName = valueName,
+                                        ExistedBefore = true,
+                                        ValueKind = kind.ToString(),
+                                        SerializedValue = SnapshotService.SerializeValue(kind, val)
+                                    });
+                                }
+                            }
                             regAcc.DeleteSubKeyTree(item.RegistryHive, item.RegistrySubKey);
                         }
                         removed++;
+                    }
+                    else if (item.Kind == LeftoverItemKind.Service)
+                    {
+                        string svcName = !string.IsNullOrWhiteSpace(item.RegistrySubKey)
+                            ? Path.GetFileName(item.RegistrySubKey.TrimEnd('\\'))
+                            : Path.GetFileName(item.PathOrKey.TrimEnd('\\'));
+                        if (string.IsNullOrWhiteSpace(svcName) || ServicesManagerService.Instance.IsProtectedCoreService(svcName))
+                        {
+                            continue;
+                        }
+
+                        var inspected = ServicesManagerService.Instance.InspectService(svcName);
+                        if (inspected != null)
+                        {
+                            if (useQuarantine)
+                            {
+                                session.ServiceEntries.Add(new ServiceSnapshotEntry
+                                {
+                                    ServiceName = svcName,
+                                    DisplayName = inspected.DisplayName,
+                                    ExistedBefore = true,
+                                    StartTypeBefore = (int)inspected.StartType,
+                                    WasRunning = inspected.IsRunning
+                                });
+                            }
+                            ServicesManagerService.Instance.TryStopService(svcName, out _);
+                            ServicesManagerService.Instance.SetStartType(svcName, ServiceStartMode.Disabled, out _);
+                            removed++;
+                        }
+                    }
+                    else if (item.Kind == LeftoverItemKind.ScheduledTask)
+                    {
+                        var taskInfo = ServicesManagerService.Instance.InspectScheduledTask(item.PathOrKey);
+                        if (taskInfo != null)
+                        {
+                            if (useQuarantine)
+                            {
+                                session.ScheduledTaskEntries.Add(new ScheduledTaskSnapshotEntry
+                                {
+                                    TaskPath = item.PathOrKey,
+                                    ExistedBefore = true,
+                                    WasEnabled = taskInfo.Enabled
+                                });
+                            }
+                            if (ServicesManagerService.Instance.SetScheduledTaskEnabled(item.PathOrKey, false, out string? taskErr))
+                            {
+                                removed++;
+                            }
+                            else if (!string.IsNullOrWhiteSpace(taskErr))
+                            {
+                                errors.Add($"{item.PathOrKey}: {taskErr}");
+                            }
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -140,11 +222,23 @@ namespace CryoTweaks.Services
                 }
             }
 
-            if (useQuarantine && (session.Files.Count > 0 || regBackupBuilder.Length > 100))
+            bool hasAnyQuarantinedData = session.Files.Count > 0 ||
+                                         session.RegistryEntries.Count > 0 ||
+                                         session.DeletedSubKeyRoots.Count > 0 ||
+                                         session.ServiceEntries.Count > 0 ||
+                                         session.ScheduledTaskEntries.Count > 0;
+
+            if (useQuarantine && hasAnyQuarantinedData)
             {
-                string regFile = Path.Combine(sessionDir, "registry-notes.reg");
-                File.WriteAllText(regFile, regBackupBuilder.ToString(), new UnicodeEncoding(false, true));
-                session.RegistryBackupFile = "registry-notes.reg";
+                if (session.RegistryEntries.Count > 0)
+                {
+                    string regContent = SnapshotService.BuildRegFileContent(
+                        $"CryoTweaks Quarantine Registry Backup for {programName} ({sessionId})",
+                        session.RegistryEntries);
+                    string regFile = Path.Combine(sessionDir, "registry-backup.reg");
+                    File.WriteAllText(regFile, regContent, new UnicodeEncoding(false, true));
+                    session.RegistryBackupFile = "registry-backup.reg";
+                }
 
                 lock (_lock)
                 {
@@ -159,12 +253,12 @@ namespace CryoTweaks.Services
 
             ActivityLogService.Instance.Log(
                 "Uninstaller",
-                $"Cleaned {removed} leftovers for '{programName}' (quarantined: {quarantinedCount}).",
+                $"Cleaned {removed} leftovers for '{programName}' (quarantined files: {quarantinedCount}, reg entries: {session.RegistryEntries.Count}).",
                 errors.Count == 0 ? ActivitySeverity.Success : ActivitySeverity.Warning);
 
             return new QuarantineExecutionReport
             {
-                SessionId = useQuarantine && quarantinedCount > 0 ? sessionId : null,
+                SessionId = useQuarantine && hasAnyQuarantinedData ? sessionId : null,
                 RemovedCount = removed,
                 QuarantinedFiles = quarantinedCount,
                 Errors = errors
@@ -192,7 +286,7 @@ namespace CryoTweaks.Services
             }
         }
 
-        public (int RestoredCount, List<string> Errors) RestoreSession(string sessionId)
+        public (int RestoredCount, List<string> Errors) RestoreSession(string sessionId, SnapshotService? snapshotService = null)
         {
             string sessionDir = Path.Combine(_quarantineRoot, sessionId);
             string manifestPath = Path.Combine(sessionDir, "manifest.json");
@@ -206,6 +300,8 @@ namespace CryoTweaks.Services
 
             int restored = 0;
             var errors = new List<string>();
+            var regAcc = (snapshotService ?? SnapshotService.Instance).RegistryAccessor;
+
             foreach (var rec in session.Files)
             {
                 try
@@ -230,6 +326,95 @@ namespace CryoTweaks.Services
                 catch (Exception ex)
                 {
                     errors.Add($"{rec.OriginalPath}: {ex.Message}");
+                }
+            }
+
+            foreach (string rootSpec in session.DeletedSubKeyRoots)
+            {
+                try
+                {
+                    var parts = rootSpec.Split('|', 2);
+                    if (parts.Length == 2)
+                    {
+                        regAcc.EnsureSubKey(parts[0], parts[1]);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{rootSpec}: {ex.Message}");
+                }
+            }
+
+            foreach (var entry in session.RegistryEntries)
+            {
+                try
+                {
+                    regAcc.EnsureSubKey(entry.Hive, entry.SubKey);
+                    if (string.Equals(entry.ValueKind, "None", StringComparison.OrdinalIgnoreCase) && entry.SerializedValue == null)
+                    {
+                        restored++;
+                        continue;
+                    }
+
+                    if (!Enum.TryParse<RegistryValueKind>(entry.ValueKind, out var kind))
+                    {
+                        kind = RegistryValueKind.String;
+                    }
+                    object? val = SnapshotService.DeserializeValue(kind, entry.SerializedValue);
+                    if (val != null)
+                    {
+                        regAcc.WriteValue(entry.Hive, entry.SubKey, entry.ValueName, kind, val);
+                        restored++;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($@"{entry.Hive}\{entry.SubKey}\{entry.ValueName}: {ex.Message}");
+                }
+            }
+
+            foreach (var svc in session.ServiceEntries)
+            {
+                if (!svc.ExistedBefore) continue;
+                try
+                {
+                    var mode = (ServiceStartMode)svc.StartTypeBefore;
+                    if (ServicesManagerService.Instance.SetStartType(svc.ServiceName, mode, out string? svcErr))
+                    {
+                        restored++;
+                        if (svc.WasRunning && mode != ServiceStartMode.Disabled)
+                        {
+                            ServicesManagerService.Instance.TryStartService(svc.ServiceName, out _);
+                        }
+                    }
+                    else if (!string.IsNullOrWhiteSpace(svcErr))
+                    {
+                        errors.Add($"Service {svc.ServiceName}: {svcErr}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"Service {svc.ServiceName}: {ex.Message}");
+                }
+            }
+
+            foreach (var task in session.ScheduledTaskEntries)
+            {
+                if (!task.ExistedBefore) continue;
+                try
+                {
+                    if (ServicesManagerService.Instance.SetScheduledTaskEnabled(task.TaskPath, task.WasEnabled, out string? taskErr))
+                    {
+                        restored++;
+                    }
+                    else if (!string.IsNullOrWhiteSpace(taskErr))
+                    {
+                        errors.Add($"Task {task.TaskPath}: {taskErr}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"Task {task.TaskPath}: {ex.Message}");
                 }
             }
 

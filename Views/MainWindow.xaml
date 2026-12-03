@@ -142,6 +142,12 @@
                         </ListBoxItem>
                         <ListBoxItem>
                             <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE8FD;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <TextBlock Text="{DynamicResource Nav_ShellMenu}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ListBoxItem>
+                        <ListBoxItem>
+                            <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE71D;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" Margin="0,0,10,0"/>
                                 <TextBlock Text="{DynamicResource Nav_Appx}" VerticalAlignment="Center"/>
                             </StackPanel>
@@ -270,11 +276,14 @@
                                     <TextBlock Text="{DynamicResource Uninst_HunterBtn}"/>
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="InstallTracerBtn" Style="{DynamicResource CryoSecondaryButton}" Click="OnToggleInstallTraceClick" Margin="0,0,12,0">
+                            <Button x:Name="InstallTracerBtn" Style="{DynamicResource CryoSecondaryButton}" Click="OnToggleInstallTraceClick" Margin="0,0,8,0">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="&#xE7C8;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0,0,7,0"/>
                                     <TextBlock x:Name="InstallTracerLabel" Text="{DynamicResource Uninst_StartTrace}"/>
                                 </StackPanel>
+                            </Button>
+                            <Button x:Name="SavedTracesBtn" Style="{DynamicResource CryoSecondaryButton}" Click="OnOpenInstallTracesClick" Margin="0,0,12,0">
+                                <TextBlock x:Name="SavedTracesLabel" Text="Traces (0)"/>
                             </Button>
 
                             <TextBlock Text="Scan:" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -293,7 +302,8 @@
                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
                             <Button x:Name="FilterDesktopBtn" Content="Desktop Programs (Win32/MSI)" Style="{DynamicResource CryoPillButton}" Tag="Desktop" Click="OnProgramSourceFilterClick" Margin="0,0,6,0"/>
                             <Button x:Name="FilterStoreBtn" Content="Store Apps" Style="{DynamicResource CryoPillButton}" Tag="Store" Click="OnProgramSourceFilterClick" Margin="0,0,6,0"/>
-                            <Button x:Name="FilterAllAppsBtn" Content="All Installed" Style="{DynamicResource CryoPillButton}" Tag="All" Click="OnProgramSourceFilterClick"/>
+                            <Button x:Name="FilterAllAppsBtn" Content="All Installed" Style="{DynamicResource CryoPillButton}" Tag="All" Click="OnProgramSourceFilterClick" Margin="0,0,6,0"/>
+                            <Button x:Name="FilterOrphanedBtn" Content="{DynamicResource Uninst_FilterOrphaned}" Style="{DynamicResource CryoPillButton}" Tag="Orphaned" Click="OnProgramSourceFilterClick"/>
                         </StackPanel>
                         <CheckBox x:Name="ShowSysCompCheck" Content="Show System Components" HorizontalAlignment="Right" VerticalAlignment="Center" Checked="OnReloadPrograms" Unchecked="OnReloadPrograms"/>
                     </DockPanel>
@@ -434,7 +444,10 @@
                             <TextBlock Text="{DynamicResource Tweaks_Heading}" FontSize="{DynamicResource FontScaleDisplay}" FontWeight="SemiBold"/>
                             <TextBlock Text="Live-probed Registry &amp; Service adjustments. Every change records exact pre-state first." Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
                         </StackPanel>
-                        <Button Content="{DynamicResource Tweaks_Reprobe}" Style="{DynamicResource CryoSecondaryButton}" Click="OnReprobeTweaksClick" HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button Content="{DynamicResource Tweaks_ExportAudit}" Style="{DynamicResource CryoSecondaryButton}" Click="OnExportAuditClick" Margin="0,0,8,0"/>
+                            <Button Content="{DynamicResource Tweaks_Reprobe}" Style="{DynamicResource CryoSecondaryButton}" Click="OnReprobeTweaksClick"/>
+                        </StackPanel>
                     </DockPanel>
 
                     <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10">
@@ -487,7 +500,44 @@
                     </ScrollViewer>
                 </Grid>
 
-                <!-- 4. APPX & BLOATWARE STUDIO -->
+                <!-- 4. SHELL CONTEXT MENU & EXTENSION CLEANER -->
+                <Grid x:Name="PageShellMenu" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <StackPanel Grid.Row="0" Margin="0,0,0,10">
+                        <TextBlock Text="{DynamicResource Shell_Heading}" FontSize="{DynamicResource FontScaleDisplay}" FontWeight="SemiBold"/>
+                        <TextBlock Text="{DynamicResource Shell_Sub}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                    </StackPanel>
+
+                    <DockPanel Grid.Row="1" Margin="0,0,0,8">
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left" VerticalAlignment="Center">
+                            <Button x:Name="ShellFilterThirdPartyBtn" Content="{DynamicResource Shell_FilterThirdParty}" Style="{DynamicResource CryoPillButton}" Tag="ThirdParty" Click="OnShellFilterClick" Margin="0,0,6,0"/>
+                            <Button x:Name="ShellFilterAllBtn" Content="{DynamicResource Shell_FilterAll}" Style="{DynamicResource CryoPillButton}" Tag="All" Click="OnShellFilterClick" Margin="0,0,6,0"/>
+                            <Button x:Name="ShellFilterDisabledBtn" Content="{DynamicResource Shell_FilterDisabled}" Style="{DynamicResource CryoPillButton}" Tag="Disabled" Click="OnShellFilterClick"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <Button x:Name="ShellDisableBtn" Content="{DynamicResource Shell_Disable}" Style="{DynamicResource CryoDangerButton}" Click="OnDisableShellEntryClick" IsEnabled="False" Margin="0,0,6,0"/>
+                            <Button x:Name="ShellEnableBtn" Content="{DynamicResource Shell_Enable}" Style="{DynamicResource CryoPrimaryButton}" Click="OnEnableShellEntryClick" IsEnabled="False" Margin="0,0,6,0"/>
+                            <Button Content="{DynamicResource Uninst_Refresh}" Style="{DynamicResource CryoSecondaryButton}" Click="OnRefreshShellMenuClick"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <DataGrid Grid.Row="2" x:Name="ShellMenuGrid" AutoGenerateColumns="False" IsReadOnly="True" SelectionChanged="OnShellEntrySelectedChanged">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Name" Binding="{Binding Name}" Width="240"/>
+                            <DataGridTextColumn Header="Scope" Binding="{Binding Scope}" Width="140"/>
+                            <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="75"/>
+                            <DataGridTextColumn Header="Status" Binding="{Binding StateLabel}" Width="90"/>
+                            <DataGridTextColumn Header="Handler DLL / Command" Binding="{Binding DllPath}" Width="*"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Grid>
+
+                <!-- 5. APPX & BLOATWARE STUDIO -->
                 <Grid x:Name="PageAppx" Visibility="Collapsed">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -566,11 +616,12 @@
                                             <TextBlock Text="System Snapshots (SHA-256)" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                                                 <Button Content="{DynamicResource Snap_CaptureManual}" Style="{DynamicResource CryoSecondaryButton}" Click="OnCaptureManualSnapshotClick" Padding="9,4" FontSize="11.5" Margin="0,0,5,0"/>
+                                                <Button Content="{DynamicResource Snap_Inspect}" Style="{DynamicResource CryoSecondaryButton}" Click="OnInspectSelectedSnapshotClick" Padding="9,4" FontSize="11.5" Margin="0,0,5,0"/>
                                                 <Button Content="{DynamicResource Snap_Restore}" Style="{DynamicResource CryoPrimaryButton}" Click="OnRestoreSelectedSnapshotClick" Padding="9,4" FontSize="11.5" Margin="0,0,5,0"/>
                                                 <Button Content=".reg" Style="{DynamicResource CryoSecondaryButton}" Click="OnExportSelectedSnapshotRegClick" Padding="8,4" FontSize="11.5"/>
                                             </StackPanel>
                                         </DockPanel>
-                                        <ListBox x:Name="SnapshotsList" Height="150"/>
+                                        <ListBox x:Name="SnapshotsList" Height="150" MouseDoubleClick="OnInspectSelectedSnapshotClick"/>
                                     </StackPanel>
                                 </Border>
 

@@ -37,6 +37,10 @@ namespace CryoTweaks.Services
                             continue;
                         }
 
+                        long appxSizeKb = !string.IsNullOrWhiteSpace(pkg.InstallLocation) && Directory.Exists(pkg.InstallLocation)
+                            ? DeepLeftoverScanner.CalculateDirectorySizeCapped(pkg.InstallLocation) / 1024
+                            : 0;
+
                         results.Add(new InstalledProgramEntry
                         {
                             Id = $"appx:{pkg.PackageFullName}",
@@ -44,7 +48,7 @@ namespace CryoTweaks.Services
                             Publisher = pkg.PublisherDisplayName,
                             DisplayVersion = pkg.Version,
                             InstallLocation = pkg.InstallLocation,
-                            EstimatedSizeKb = 0,
+                            EstimatedSizeKb = appxSizeKb,
                             SourceKind = ProgramSourceKind.MicrosoftStoreAppx,
                             PackageFullName = pkg.PackageFullName,
                             PackageFamilyName = pkg.PackageFamilyName,

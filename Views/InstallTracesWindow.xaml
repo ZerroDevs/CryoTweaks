@@ -1,0 +1,57 @@
+<Window x:Class="CryoTweaks.Views.InstallTracesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource Traces_WindowTitle}"
+        Width="780" Height="520" MinWidth="620" MinHeight="400"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource WindowBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        KeyDown="OnWindowKeyDown">
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="{DynamicResource Traces_Heading}" FontSize="{DynamicResource FontScaleTitle}" FontWeight="SemiBold"/>
+            <TextBlock Text="{DynamicResource Traces_Sub}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="280"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="8">
+                <Grid>
+                    <ListBox x:Name="TracesList" SelectionChanged="OnTraceSelected" BorderThickness="0" Background="Transparent"/>
+                    <TextBlock x:Name="EmptyTracesText" Text="{DynamicResource Traces_Empty}" Foreground="{DynamicResource TextTertiaryBrush}"
+                               TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" Visibility="Collapsed"/>
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="2" Background="{DynamicResource PanelBackgroundBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="6" Padding="10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="TraceDetailHeader" Text="{DynamicResource Traces_SelectHint}" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                    <ListBox Grid.Row="1" x:Name="TraceItemsList" BorderThickness="1"/>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <DockPanel Grid.Row="2" Margin="0,14,0,0">
+            <Button x:Name="DeleteTraceBtn" Content="{DynamicResource Traces_Delete}" Style="{DynamicResource CryoDangerButton}" Click="OnDeleteTraceClick" IsEnabled="False" HorizontalAlignment="Left"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="{DynamicResource Common_Close}" Style="{DynamicResource CryoSecondaryButton}" Click="OnCloseClick" Margin="0,0,8,0"/>
+                <Button x:Name="ScanWithTraceBtn" Content="{DynamicResource Traces_ScanClean}" Style="{DynamicResource CryoPrimaryButton}" Click="OnScanWithTraceClick" IsEnabled="False"/>
+            </StackPanel>
+        </DockPanel>
+    </Grid>
+</Window>

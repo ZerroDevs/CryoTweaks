@@ -51,6 +51,23 @@ namespace CryoTweaks
                 Shutdown(code);
                 return;
             }
+            if (CliAutomationService.IsCliInvocation(args) || (args.Length > 0 && args[0].StartsWith('/')))
+            {
+                AttachConsoleForTests();
+                int code;
+                if (!CliAutomationService.TryParse(args, out var cliCmd, out string? cliErr) || cliCmd == null)
+                {
+                    Console.WriteLine(cliErr ?? CliAutomationService.GetUsageText());
+                    code = 2;
+                }
+                else
+                {
+                    code = CliAutomationService.Execute(cliCmd);
+                }
+                Environment.ExitCode = code;
+                Shutdown(code);
+                return;
+            }
 
             _instanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
             if (!createdNew)

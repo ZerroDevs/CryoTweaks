@@ -19,6 +19,8 @@ namespace CryoTweaks.Services
         void WriteValue(string hive, string subKey, string? valueName, RegistryValueKind kind, object value);
         void DeleteValue(string hive, string subKey, string? valueName);
         void DeleteSubKeyTree(string hive, string subKey);
+        IReadOnlyList<(string SubKey, string? ValueName, RegistryValueKind Kind, object? Value)> EnumerateSubKeyTree(string hive, string subKey);
+        void EnsureSubKey(string hive, string subKey);
     }
 
     public sealed class WindowsRegistryAccessor : IRegistryAccessor
@@ -62,6 +64,56 @@ namespace CryoTweaks.Services
         {
             using var baseKey = OpenBase(hive);
             baseKey.DeleteSubKeyTree(subKey, throwOnMissingSubKey: false);
+        }
+
+        public void EnsureSubKey(string hive, string subKey)
+        {
+            using var baseKey = OpenBase(hive);
+            using var _ = baseKey.CreateSubKey(subKey, writable: true);
+        }
+
+        public IReadOnlyList<(string SubKey, string? ValueName, RegistryValueKind Kind, object? Value)> EnumerateSubKeyTree(string hive, string subKey)
+        {
+            var list = new List<(string SubKey, string? ValueName, RegistryValueKind Kind, object? Value)>();
+            try
+            {
+                using var baseKey = OpenBase(hive);
+                CollectSubKeyTree(baseKey, subKey, list);
+            }
+            catch
+            {
+                // Ignore inaccessible registry branch.
+            }
+            return list;
+        }
+
+        private static void CollectSubKeyTree(
+            RegistryKey baseKey,
+            string subKey,
+            List<(string SubKey, string? ValueName, RegistryValueKind Kind, object? Value)> sink)
+        {
+            using var key = baseKey.OpenSubKey(subKey, writable: false);
+            if (key == null) return;
+
+            string[] valueNames = key.GetValueNames();
+            if (valueNames.Length == 0)
+            {
+                sink.Add((subKey, null, RegistryValueKind.None, null));
+            }
+            else
+            {
+                foreach (string name in valueNames)
+                {
+                    object? val = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                    RegistryValueKind kind = key.GetValueKind(name);
+                    sink.Add((subKey, string.IsNullOrEmpty(name) ? null : name, kind, val));
+                }
+            }
+
+            foreach (string child in key.GetSubKeyNames())
+            {
+                CollectSubKeyTree(baseKey, $@"{subKey}\{child}", sink);
+            }
         }
 
         private static RegistryKey OpenBase(string hive)
@@ -351,17 +403,32 @@ namespace CryoTweaks.Services
 
         public string ExportToRegFile(SystemSnapshot snapshot, string destinationPath)
         {
+            string header = $"CryoTweaks Snapshot: {snapshot.Label} ({snapshot.SnapshotId})\r\n; Created UTC: {snapshot.CreatedUtc:O}";
+            string content = BuildRegFileContent(header, snapshot.RegistryEntries);
+            File.WriteAllText(destinationPath, content, new UnicodeEncoding(false, true));
+            return destinationPath;
+        }
+
+        public static string BuildRegFileContent(string headerComment, IEnumerable<RegistrySnapshotEntry> entries)
+        {
             var sb = new StringBuilder();
             sb.AppendLine("Windows Registry Editor Version 5.00");
-            sb.AppendLine($"; CryoTweaks Snapshot: {snapshot.Label} ({snapshot.SnapshotId})");
-            sb.AppendLine($"; Created UTC: {snapshot.CreatedUtc:O}");
+            if (!string.IsNullOrWhiteSpace(headerComment))
+            {
+                sb.AppendLine($"; {headerComment}");
+            }
             sb.AppendLine();
 
-            foreach (var group in snapshot.RegistryEntries.GroupBy(e => $"{NormalizeFullHive(e.Hive)}\\{e.SubKey}"))
+            foreach (var group in entries.GroupBy(e => $"{NormalizeFullHive(e.Hive)}\\{e.SubKey}"))
             {
                 sb.AppendLine($"[{group.Key}]");
                 foreach (var entry in group)
                 {
+                    if (entry.ExistedBefore && string.Equals(entry.ValueKind, "None", StringComparison.OrdinalIgnoreCase) && entry.SerializedValue == null)
+                    {
+                        continue;
+                    }
+
                     string valName = string.IsNullOrEmpty(entry.ValueName)
                         ? "@"
                         : $"\"{EscapeRegString(entry.ValueName)}\"";
@@ -372,15 +439,14 @@ namespace CryoTweaks.Services
                         continue;
                     }
 
-                    if (!Enum.TryParse<RegistryValueKind>(entry.ValueKind, out var kind)) continue;
+                    if (!Enum.TryParse<RegistryValueKind>(entry.ValueKind, out var kind) || kind == RegistryValueKind.None) continue;
                     string formatted = FormatRegExportValue(kind, entry.SerializedValue);
                     sb.AppendLine($"{valName}={formatted}");
                 }
                 sb.AppendLine();
             }
 
-            File.WriteAllText(destinationPath, sb.ToString(), new UnicodeEncoding(false, true));
-            return destinationPath;
+            return sb.ToString();
         }
 
         public static bool TryCreateSystemRestorePoint(string description, out string message)

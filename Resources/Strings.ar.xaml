@@ -15,6 +15,7 @@
     <sys:String x:Key="Nav_Uninstaller">المُزيل العميق</sys:String>
     <sys:String x:Key="Nav_Processes">العمليات والخدمات</sys:String>
     <sys:String x:Key="Nav_Tweaks">مستكشف التويكات</sys:String>
+    <sys:String x:Key="Nav_ShellMenu">قائمة السياق (Shell)</sys:String>
     <sys:String x:Key="Nav_Appx">تطبيقات المتجر Bloat</sys:String>
     <sys:String x:Key="Nav_Snapshots">النسخ الاحتياطية والإعدادات</sys:String>
 
@@ -33,6 +34,8 @@
     <sys:String x:Key="Uninst_HunterBtn">صائد النوافذ</sys:String>
     <sys:String x:Key="Uninst_StartTrace">بدء تتبع تثبيت</sys:String>
     <sys:String x:Key="Uninst_StopTrace">إنهاء وحفظ التتبع</sys:String>
+    <sys:String x:Key="Uninst_TracesBtn">التتبعات ({0})</sys:String>
+    <sys:String x:Key="Uninst_FilterOrphaned">المدخلات اليتيمة فقط</sys:String>
 
     <sys:String x:Key="Proc_Heading">تقليل العمليات وخدمات ويندوز</sys:String>
     <sys:String x:Key="Proc_Sub">راقب عدادات النواة الحية وافحص الخدمات المعتمدة وعطّل مهام التتبع المجدولة.</sys:String>
@@ -46,6 +49,15 @@
     <sys:String x:Key="Tweaks_Apply">تطبيق</sys:String>
     <sys:String x:Key="Tweaks_Undo">تراجع</sys:String>
     <sys:String x:Key="Tweaks_Reprobe">إعادة فحص النظام</sys:String>
+    <sys:String x:Key="Tweaks_ExportAudit">تصدير تقرير الفحص...</sys:String>
+
+    <sys:String x:Key="Shell_Heading">منظّف قائمة السياق وإضافات Shell</sys:String>
+    <sys:String x:Key="Shell_Sub">تعطيل غير تدميري لإضافات الزر الأيمن عبر Shell Extensions\Blocked أو LegacyDisable مع إمكانية التراجع.</sys:String>
+    <sys:String x:Key="Shell_FilterThirdParty">إضافات الطرف الثالث</sys:String>
+    <sys:String x:Key="Shell_FilterAll">كل الإدخالات</sys:String>
+    <sys:String x:Key="Shell_FilterDisabled">المعطّلة</sys:String>
+    <sys:String x:Key="Shell_Disable">تعطيل الإدخال</sys:String>
+    <sys:String x:Key="Shell_Enable">تفعيل الإدخال</sys:String>
 
     <sys:String x:Key="Appx_Heading">استوديو تطبيقات المتجر و Bloatware</sys:String>
     <sys:String x:Key="Appx_Sub">حزم النظام الأساسية محمية من الحذف. تُسجّل الإزالات لتتمكن من إعادة التثبيت عبر المتجر.</sys:String>
@@ -55,10 +67,62 @@
 
     <sys:String x:Key="Snap_Heading">النسخ الاحتياطية، الحجر الصحي والإعدادات</sys:String>
     <sys:String x:Key="Snap_CaptureManual">حفظ Snapshot يدوي</sys:String>
+    <sys:String x:Key="Snap_Inspect">معاينة الفروقات</sys:String>
     <sys:String x:Key="Snap_Restore">استعادة Snapshot</sys:String>
     <sys:String x:Key="Snap_ExportReg">تصدير .reg</sys:String>
-    <sys:String x:Key="Snap_QuarantineRestore">استرجاع ملفات الحجر</sys:String>
+    <sys:String x:Key="Snap_QuarantineRestore">استرجاع عناصر الحجر</sys:String>
     <sys:String x:Key="Snap_QuarantinePurge">حذف نهائي</sys:String>
+    <sys:String x:Key="Snap_PurgeConfirmTitle">تأكيد الحذف النهائي</sys:String>
+    <sys:String x:Key="Snap_PurgeConfirmBody">هل تريد حذف جلسة الحجر الصحي '{0}' نهائياً ({1} ملفات، {2} مفاتيح ريجستري)؟ لا يمكن التراجع عن هذا الإجراء.</sys:String>
+
+    <sys:String x:Key="Common_Close">إغلاق</sys:String>
+    <sys:String x:Key="Wiz_Title">مراجعة بقايا CryoUninstaller</sys:String>
+    <sys:String x:Key="Wiz_HeaderSingle">تم العثور على بقايا لـ '{0}'</sys:String>
+    <sys:String x:Key="Wiz_HeaderBatch">مراجعة البقايا المجمّعة ({0} تطبيقات)</sys:String>
+    <sys:String x:Key="Wiz_Summary">العمق: {0}  |  {1} عنصر  |  الحجم القابل للاسترداد: {2:0.00} MB</sys:String>
+    <sys:String x:Key="Wiz_CleanEmpty">إزالة نظيفة! لم يتم رصد أي بقايا.</sys:String>
+    <sys:String x:Key="Wiz_QuarantineCheck">نقل الملفات ومفاتيح الريجستري المحذوفة إلى الحجر الصحي (قابل للاستعادة)</sys:String>
+    <sys:String x:Key="Wiz_Skip">تخطي التنظيف</sys:String>
+    <sys:String x:Key="Wiz_Clean">تنظيف العناصر المحددة</sys:String>
+
+    <sys:String x:Key="Traces_WindowTitle">تتبعات التثبيت المحفوظة</sys:String>
+    <sys:String x:Key="Traces_Heading">سجلات متتبع التثبيت المحفوظة</sys:String>
+    <sys:String x:Key="Traces_Sub">استعرض المجلدات ومفاتيح الريجستري المسجلة أثناء التثبيت أو شغّل التنظيف الموجّه بالتتبع.</sys:String>
+    <sys:String x:Key="Traces_Empty">لا توجد تتبعات محفوظة بعد. اضغط 'بدء تتبع تثبيت' قبل تشغيل المثبت.</sys:String>
+    <sys:String x:Key="Traces_SelectHint">اختر تتبعاً محفوظاً لمعاينة المجلدات ومفاتيح الريجستري المسجلة</sys:String>
+    <sys:String x:Key="Traces_Delete">حذف التتبع</sys:String>
+    <sys:String x:Key="Traces_ScanClean">فحص وتنظيف عبر التتبع</sys:String>
+
+    <sys:String x:Key="SnapInsp_Title">عارض فروقات Snapshot</sys:String>
+    <sys:String x:Key="SnapInsp_RegHeader">مدخلات الريجستري المحفوظة ومقارنتها بالنظام الحالي</sys:String>
+    <sys:String x:Key="SnapInsp_SvcTaskHeader">الخدمات والمهام المجدولة المحفوظة</sys:String>
+    <sys:String x:Key="SnapInsp_ShaOk">تم التحقق عبر SHA-256</sys:String>
+    <sys:String x:Key="SnapInsp_ShaFail">عدم تطابق السلامة</sys:String>
+    <sys:String x:Key="SnapInsp_ActRestore">استعادة</sys:String>
+    <sys:String x:Key="SnapInsp_ActDelete">حذف (مضاف)</sys:String>
+    <sys:String x:Key="SnapInsp_NoSvcTasks">لم يتم حفظ خدمات أو مهام مجدولة في هذه النقطة.</sys:String>
+
+    <sys:String x:Key="Scan_Reason_ExactInstallDir">مجلد التثبيت الأصلي ما زال موجوداً بعد الإزالة</sys:String>
+    <sys:String x:Key="Scan_Reason_TracedDir">تم تسجيله أثناء تتبع التثبيت '{0}'</sys:String>
+    <sys:String x:Key="Scan_Reason_TracedReg">مفتاح ريجستري أُنشئ أثناء تتبع التثبيت '{0}'</sys:String>
+    <sys:String x:Key="Scan_Guard_TraceApplied">تم تطبيق تتبع التثبيت '{0}' (فحص {1} مجلدات و {2} مفاتيح).</sys:String>
+    <sys:String x:Key="Scan_Reason_ExactFolder">تطابق تام لاسم مجلد التطبيق في {0}</sys:String>
+    <sys:String x:Key="Scan_Reason_PublisherSubfolder">مجلد فرعي للتطبيق تحت ناشر '{0}'</sys:String>
+    <sys:String x:Key="Scan_Guard_SiblingPublisher">حماية الناشر الشقيق: تم الإبقاء على '{0}' لوجود تطبيقات أخرى من {1}.</sys:String>
+    <sys:String x:Key="Scan_Guard_SiblingSkipped">تم تخطي '{0}' — يطابق اسماً لبرنامج مثبت آخر.</sys:String>
+    <sys:String x:Key="Scan_Reason_ProductToken">مجلد يطابق كلمة من اسم المنتج (يُنصح بالمراجعة)</sys:String>
+    <sys:String x:Key="Scan_Reason_FuzzyPartial">تطابق جزئي تقريبي للاسم (فحص متقدم)</sys:String>
+    <sys:String x:Key="Scan_Reason_ShortcutTargetMissing">اختصار يشير إلى ملف تنفيذي مفقود: {0}</sys:String>
+    <sys:String x:Key="Scan_Reason_OrphanedShortcut">اختصار يتيم يطابق البرنامج المُزال</sys:String>
+    <sys:String x:Key="Scan_Reason_LingeringUninstall">مفتاح تسجيل إزالة متبقٍ في الريجستري</sys:String>
+    <sys:String x:Key="Scan_Reason_ExactRegKey">مفتاح ريجستري مطابق للتطبيق في {0}\{1}</sys:String>
+    <sys:String x:Key="Scan_Reason_PublisherRegKey">مفتاح تطبيق تحت فرع الناشر</sys:String>
+    <sys:String x:Key="Scan_Guard_SiblingReg">مفتاح ريجستري محمي '{0}\{1}\{2}' (تطابق مع برنامج شقيق).</sys:String>
+    <sys:String x:Key="Scan_Reason_TokenRegKey">تطابق كلمة مفتاح ريجستري (فحص متقدم — تحقق قبل الحذف)</sys:String>
+    <sys:String x:Key="Scan_Reason_DanglingRun">إدخال بدء تشغيل معلق يشير إلى ملف مفقود: {0}</sys:String>
+    <sys:String x:Key="Scan_Reason_OrphanedTask">مهمة مجدولة تشير إلى ملف تنفيذي مفقود: {0}</sys:String>
+    <sys:String x:Key="Scan_Reason_ServiceMissing">خدمة ويندوز يتيمة تستهدف ملفاً مفقوداً: {0}</sys:String>
+    <sys:String x:Key="Scan_Reason_ServiceInDir">خدمة ويندوز تابعة للتطبيق داخل مجلد التثبيت: {0}</sys:String>
 
     <sys:String x:Key="Set_CloseToTray">تصغير للصينية عند الإغلاق (معطل افتراضياً ليغلق تماماً ويحرر 0 MB)</sys:String>
     <sys:String x:Key="Set_Language">لغة الواجهة</sys:String>

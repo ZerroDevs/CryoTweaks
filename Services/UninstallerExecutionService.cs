@@ -74,6 +74,90 @@ namespace CryoTweaks.Services
             return args;
         }
 
+        public static (string FileName, string Arguments, string DetectedKind) ResolveSilentCommand(
+            InstalledProgramEntry program,
+            bool preferQuiet,
+            Func<string, string?>? fileProductHintProvider = null)
+        {
+            if (preferQuiet && !string.IsNullOrWhiteSpace(program.QuietUninstallString))
+            {
+                if (program.IsWindowsInstaller || program.QuietUninstallString.Contains("msiexec", StringComparison.OrdinalIgnoreCase))
+                {
+                    return ("msiexec.exe", BuildMsiSilentArgs(program.QuietUninstallString, preferSilent: true), "MSI");
+                }
+                var (qf, qa) = ParseCommand(program.QuietUninstallString);
+                return (qf, qa, "QuietRegistered");
+            }
+
+            string? rawCmd = program.UninstallString;
+            if (string.IsNullOrWhiteSpace(rawCmd)) return (string.Empty, string.Empty, "None");
+
+            if (program.IsWindowsInstaller || rawCmd.Contains("msiexec", StringComparison.OrdinalIgnoreCase))
+            {
+                return ("msiexec.exe", BuildMsiSilentArgs(rawCmd, preferQuiet), "MSI");
+            }
+
+            var (file, args) = ParseCommand(rawCmd);
+            if (!preferQuiet || string.IsNullOrWhiteSpace(file))
+            {
+                return (file, args, "Standard");
+            }
+
+            string fileNameOnly = Path.GetFileName(file);
+            string hint = fileProductHintProvider != null
+                ? (fileProductHintProvider(file) ?? string.Empty)
+                : ReadExeProductHint(file);
+
+            if (hint.Contains("Nullsoft", StringComparison.OrdinalIgnoreCase) ||
+                hint.Contains("NSIS", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!args.Contains("/S", StringComparison.Ordinal))
+                {
+                    args = $"{args} /S".Trim();
+                }
+                return (file, args, "NSIS");
+            }
+
+            bool looksLikeInnoExe = fileNameOnly.StartsWith("unins", StringComparison.OrdinalIgnoreCase) &&
+                                    !fileNameOnly.StartsWith("uninstall", StringComparison.OrdinalIgnoreCase);
+            if (hint.Contains("Inno Setup", StringComparison.OrdinalIgnoreCase) || looksLikeInnoExe)
+            {
+                if (!args.Contains("/SILENT", StringComparison.OrdinalIgnoreCase) &&
+                    !args.Contains("/VERYSILENT", StringComparison.OrdinalIgnoreCase))
+                {
+                    args = $"{args} /VERYSILENT /SUPPRESSMSGBOXES /NORESTART".Trim();
+                }
+                return (file, args, "InnoSetup");
+            }
+
+            if (fileNameOnly.Equals("Update.exe", StringComparison.OrdinalIgnoreCase) &&
+                args.Contains("--uninstall", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!args.Contains(" -s", StringComparison.OrdinalIgnoreCase) &&
+                    !args.EndsWith("-s", StringComparison.OrdinalIgnoreCase))
+                {
+                    args = $"{args} -s".Trim();
+                }
+                return (file, args, "Squirrel");
+            }
+
+            return (file, args, "Standard");
+        }
+
+        private static string ReadExeProductHint(string filePath)
+        {
+            try
+            {
+                if (!File.Exists(filePath)) return string.Empty;
+                var info = FileVersionInfo.GetVersionInfo(filePath);
+                return $"{info.FileDescription} {info.ProductName} {info.Comments} {info.LegalCopyright}";
+            }
+            catch
+            {
+                return string.Empty;
+            }
+        }
+
         public async Task<UninstallRunResult> UninstallAndScanAsync(
             InstalledProgramEntry program,
             LeftoverScanDepth depth,
@@ -81,6 +165,8 @@ namespace CryoTweaks.Services
             bool forceSkipNative,
             bool tryRestorePoint,
             IReadOnlyList<InstalledProgramEntry> allPrograms,
+            bool deprovisionAppx = false,
+            InstallTraceRecord? installTrace = null,
             CancellationToken ct = default)
         {
             if (tryRestorePoint)
@@ -90,13 +176,13 @@ namespace CryoTweaks.Services
 
             if (program.SourceKind == ProgramSourceKind.MicrosoftStoreAppx && !string.IsNullOrWhiteSpace(program.PackageFullName))
             {
-                bool ok = await AppxManagerService.Instance.RemovePackageAsync(program.PackageFullName, deprovision: false, ct);
+                bool ok = await AppxManagerService.Instance.RemovePackageAsync(program.PackageFullName, deprovisionAppx, ct);
                 return new UninstallRunResult
                 {
                     NativeUninstallerRan = true,
                     ExitCode = ok ? 0 : 1,
                     ErrorMessage = ok ? null : "AppX removal returned non-zero status.",
-                    LeftoverScan = DeepLeftoverScanner.Instance.Scan(program, depth, allPrograms)
+                    LeftoverScan = DeepLeftoverScanner.Instance.Scan(program, depth, allPrograms, installTrace: installTrace)
                 };
             }
 
@@ -106,41 +192,23 @@ namespace CryoTweaks.Services
 
             if (!forceSkipNative)
             {
-                string? rawCmd = preferQuiet && !string.IsNullOrWhiteSpace(program.QuietUninstallString)
-                    ? program.QuietUninstallString
-                    : program.UninstallString;
-
-                if (!string.IsNullOrWhiteSpace(rawCmd))
+                var (file, args, _) = ResolveSilentCommand(program, preferQuiet);
+                if (!string.IsNullOrWhiteSpace(file))
                 {
                     try
                     {
-                        string file;
-                        string args;
-                        if (program.IsWindowsInstaller || rawCmd.Contains("msiexec", StringComparison.OrdinalIgnoreCase))
+                        using var proc = Process.Start(new ProcessStartInfo
                         {
-                            file = "msiexec.exe";
-                            args = BuildMsiSilentArgs(rawCmd, preferQuiet);
-                        }
-                        else
-                        {
-                            (file, args) = ParseCommand(rawCmd);
-                        }
+                            FileName = file,
+                            Arguments = args,
+                            UseShellExecute = true
+                        });
 
-                        if (!string.IsNullOrWhiteSpace(file))
+                        if (proc != null)
                         {
-                            using var proc = Process.Start(new ProcessStartInfo
-                            {
-                                FileName = file,
-                                Arguments = args,
-                                UseShellExecute = true
-                            });
-
-                            if (proc != null)
-                            {
-                                nativeRan = true;
-                                await proc.WaitForExitAsync(ct);
-                                exitCode = proc.ExitCode;
-                            }
+                            nativeRan = true;
+                            await proc.WaitForExitAsync(ct);
+                            exitCode = proc.ExitCode;
                         }
                     }
                     catch (Exception ex)
@@ -157,7 +225,7 @@ namespace CryoTweaks.Services
             }
 
             var leftovers = await Task.Run(
-                () => DeepLeftoverScanner.Instance.Scan(program, depth, allPrograms), ct);
+                () => DeepLeftoverScanner.Instance.Scan(program, depth, allPrograms, installTrace: installTrace), ct);
 
             ActivityLogService.Instance.Log(
                 "Uninstaller",
